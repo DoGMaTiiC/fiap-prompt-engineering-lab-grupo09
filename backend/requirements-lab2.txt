@@ -1,4 +1,0 @@
-# Só para o Lab 2 · Parte 1 (base de conhecimento com embeddings)
--r requirements.txt
-sentence-transformers>=3.0
-numpy>=1.26

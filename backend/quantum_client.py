@@ -1,80 +1,41 @@
-"""Cliente das APIs da Quantum Commerce.
+"""Cliente das APIs da Quantum Commerce. Pronto: não precisa mexer.
 
 Documentação da API: Swagger em https://tool-automation-fiap-production.up.railway.app/docs
-(resumo na seção 5 do README do repositório).
 
-Modos (QUANTUM_API_MODE no .env):
-  - mock: lê mock_data/pedidos.json, envios.json e produtos.json. Já funciona.
-  - real: chama a API da Quantum com httpx. É exercício do Lab 1 · Parte 3.
+Coleções cobertas:
+  customers   -> buscar_clientes, consultar_cliente, contexto_cliente, pedidos_do_cliente,
+                 devolucoes_do_cliente
+  orders      -> consultar_pedido, consultar_envio
+  policies    -> listar_politicas, buscar_politicas, consultar_politica
+  refunds     -> consultar_reembolso, criar_reembolso
+  kb          -> info_kb, documentos_kb, chunks_kb, secao_kb
+  extras      -> buscar_produtos, listar_promocoes, checar_devolucao
 
-Os JSONs de mock são cópias de respostas reais da API, com os mesmos campos. O que funciona
-no modo mock funciona igual no modo real.
+Erros:
+  NaoEncontrado (LookupError) -> a API respondeu 404; a mensagem traz o "detail" da API
+  httpx.HTTPError             -> rede fora, timeout ou 5xx
 
 Teste no terminal:
     python quantum_client.py pedido ORD-2026-10005
     python quantum_client.py envio ORD-2026-10005
-    python quantum_client.py produto buds
+    python quantum_client.py cliente CUS-1001
+    python quantum_client.py email marina.oliveira@example.com
+    python quantum_client.py politicas refund
+    python quantum_client.py kb
 """
 
 import json
 import sys
-from pathlib import Path
 
 import httpx
 
 import config
 
-MOCK_DIR = Path(__file__).resolve().parent / "mock_data"
-
-# No modo mock, este pedido simula uma falha de rede/servidor da API.
-NUMERO_ERRO_SIMULADO = "ORD-2026-99999"
-
-TIMEOUT_S = 5.0
+TIMEOUT_S = 10.0
 
 
-class PedidoNaoEncontrado(LookupError):
-    """O número de pedido não existe na Quantum Commerce (API responde 404 "Order not found")."""
-
-
-class EnvioNaoEncontrado(LookupError):
-    """O pedido existe, mas ainda não tem envio (API responde 404 "Shipment not found")."""
-
-
-# ---------------------------------------------------------------- mock
-
-
-def _ler_mock(nome: str) -> dict:
-    with open(MOCK_DIR / nome, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def _simular_falha(numero: str) -> None:
-    if numero == NUMERO_ERRO_SIMULADO:
-        raise httpx.HTTPError(f"[mock] Falha simulada ao consultar o pedido {numero}")
-
-
-def _consultar_pedido_mock(numero: str) -> dict:
-    _simular_falha(numero)
-    for pedido in _ler_mock("pedidos.json")["pedidos"]:
-        if pedido["id"] == numero:
-            return pedido
-    raise PedidoNaoEncontrado(f"Pedido {numero} não encontrado")
-
-
-def _consultar_envio_mock(numero: str) -> dict:
-    _consultar_pedido_mock(numero)  # mesmo comportamento da API: pedido inexistente dá 404 antes
-    for envio in _ler_mock("envios.json")["envios"]:
-        if envio["order_id"] == numero:
-            return envio
-    raise EnvioNaoEncontrado(f"Pedido {numero} ainda não tem envio")
-
-
-def _buscar_produto_mock(termo: str) -> list[dict]:
-    termo = termo.lower().strip()
-    return [p for p in _ler_mock("produtos.json")["produtos"] if termo in p["name"].lower()]
-
-
-# ---------------------------------------------------------------- real
+class NaoEncontrado(LookupError):
+    """A API respondeu 404 (pedido, cliente, política ou reembolso inexistente)."""
 
 
 def _cabecalhos() -> dict:
@@ -82,69 +43,162 @@ def _cabecalhos() -> dict:
     return {"X-Lab-Group": config.QUANTUM_LAB_GROUP}
 
 
-def _consultar_pedido_real(numero: str) -> dict:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/orders/{numero} com httpx,
-    # headers=_cabecalhos() e timeout=TIMEOUT_S. 404 -> raise PedidoNaoEncontrado;
-    # outros erros -> resp.raise_for_status(). Devolva resp.json().
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _consultar_pedido_real em quantum_client.py")
+def _tratar(resp: httpx.Response):
+    if resp.status_code == 404:
+        try:
+            detalhe = resp.json().get("detail", "Not found")
+        except ValueError:
+            detalhe = "Not found"
+        raise NaoEncontrado(detalhe)
+    resp.raise_for_status()
+    return resp.json()
 
 
-def _consultar_envio_real(numero: str) -> dict:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/orders/{numero}/shipment.
-    # A API devolve 404 nos dois casos: leia resp.json()["detail"] para diferenciar
-    # "Order not found" (PedidoNaoEncontrado) de "Shipment not found" (EnvioNaoEncontrado).
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _consultar_envio_real em quantum_client.py")
+def _get(caminho: str, **params):
+    params = {k: v for k, v in params.items() if v is not None}
+    resp = httpx.get(
+        f"{config.QUANTUM_API_URL}{caminho}", params=params, headers=_cabecalhos(), timeout=TIMEOUT_S
+    )
+    return _tratar(resp)
 
 
-def _buscar_produto_real(termo: str) -> list[dict]:
-    # TODO [Lab 1 · Parte 3] GET {config.QUANTUM_API_URL}/products/search com params={"q": termo},
-    # headers=_cabecalhos() e timeout=TIMEOUT_S. A API devolve a lista direto (sem paginação).
-    raise NotImplementedError("Lab 1 · Parte 3: implemente _buscar_produto_real em quantum_client.py")
+def _post(caminho: str, corpo: dict):
+    resp = httpx.post(
+        f"{config.QUANTUM_API_URL}{caminho}", json=corpo, headers=_cabecalhos(), timeout=TIMEOUT_S
+    )
+    return _tratar(resp)
 
 
-# ---------------------------------------------------------------- interface pública
+# ---------------------------------------------------------------- customers
 
 
-def consultar_pedido(numero: str) -> dict:
-    """Dados do pedido: id, customer_id, status, created_at, total, currency e items[].
+def buscar_clientes(email: str | None = None, nome: str | None = None) -> list[dict]:
+    """Clientes por e-mail exato ou parte do nome. Lista vazia se ninguém bate."""
+    return _get("/customers/search", email=email, name=nome)
 
-    Lança PedidoNaoEncontrado ou httpx.HTTPError.
+
+def consultar_cliente(customer_id: str) -> dict:
+    """id, name, email, country, city, segment, loyalty_tier, customer_since, lifetime_value..."""
+    return _get(f"/customers/{customer_id}")
+
+
+def contexto_cliente(customer_id: str) -> dict:
+    """Resumo: total_orders, open_orders, open_support_cases, returns_last_12_months, lifetime_value."""
+    return _get(f"/customers/{customer_id}/context")
+
+
+def pedidos_do_cliente(customer_id: str, status: str | None = None, limite: int = 20) -> list[dict]:
+    return _get(f"/customers/{customer_id}/orders", status=status, limit=limite)
+
+
+def devolucoes_do_cliente(customer_id: str) -> list[dict]:
+    """Devoluções do cliente: return_id, order_id, sku, reason e status (requested, approved,
+    awaiting_item, received, refunded, rejected)."""
+    return _get(f"/customers/{customer_id}/returns")
+
+
+# ---------------------------------------------------------------- orders
+
+
+def consultar_pedido(order_id: str) -> dict:
+    """id, customer_id, status, created_at, total, currency e items[]."""
+    return _get(f"/orders/{order_id}")
+
+
+def consultar_envio(order_id: str) -> dict:
+    """carrier, status, tracking_code, estimated_delivery e events[].
+
+    404 com detail "Order not found" ou "Shipment not found" (pedido ainda sem envio).
     """
-    if config.QUANTUM_API_MODE == "mock":
-        return _consultar_pedido_mock(numero)
-    return _consultar_pedido_real(numero)
+    return _get(f"/orders/{order_id}/shipment")
 
 
-def consultar_envio(numero: str) -> dict:
-    """Rastreio do pedido: carrier, status, tracking_code, estimated_delivery e events[].
+# ---------------------------------------------------------------- policies
 
-    Lança PedidoNaoEncontrado, EnvioNaoEncontrado ou httpx.HTTPError.
+
+def listar_politicas(categoria: str | None = None, pais: str | None = "BR") -> list[dict]:
+    """Políticas oficiais (id, category, title, country, content, effective_from).
+
+    Categorias: cancellation, fraud, price_match, refund, returns, shipping, warranty...
     """
-    if config.QUANTUM_API_MODE == "mock":
-        return _consultar_envio_mock(numero)
-    return _consultar_envio_real(numero)
+    return _get("/policies", category=categoria, country=pais)
 
 
-def buscar_produto(termo: str) -> list[dict]:
-    """Produtos cujo nome contém o termo (sem diferenciar maiúsculas)."""
-    if config.QUANTUM_API_MODE == "mock":
-        return _buscar_produto_mock(termo)
-    return _buscar_produto_real(termo)
+def buscar_politicas(termo: str) -> list[dict]:
+    return _get("/policies/search", q=termo)
+
+
+def consultar_politica(policy_id: str) -> dict:
+    return _get(f"/policies/{policy_id}")
+
+
+# ---------------------------------------------------------------- refunds
+
+
+def consultar_reembolso(refund_id: str) -> dict:
+    return _get(f"/refunds/{refund_id}")
+
+
+def criar_reembolso(order_id: str, valor: float, motivo: str, approval_id: str | None = None) -> dict:
+    """Cria um reembolso. Devolve refund_id, status e amount.
+
+    Atenção: escreve na API. Valores acima do limite automático exigem approval_id.
+    """
+    corpo = {"order_id": order_id, "amount": valor, "reason": motivo, "approval_id": approval_id}
+    return _post("/refunds", corpo)
+
+
+# ---------------------------------------------------------------- knowledge base
+
+
+def info_kb() -> dict:
+    return _get("/kb")
+
+
+def documentos_kb(categoria: str | None = None) -> list[dict]:
+    return _get("/kb/documents", categoria=categoria)
+
+
+def chunks_kb(doc: str | None = None, categoria: str | None = None) -> list[dict]:
+    """Trechos da base: chunk_id, doc, secao, titulo, categoria, versao, vigencia e texto."""
+    return _get("/kb/chunks", doc=doc, categoria=categoria)
+
+
+def secao_kb(doc: str, secao: str) -> dict:
+    return _get(f"/kb/documents/{doc}/sections/{secao}")
+
+
+# ---------------------------------------------------------------- extras
+
+
+def buscar_produtos(termo: str) -> list[dict]:
+    return _get("/products/search", q=termo)
+
+
+def listar_promocoes(pais: str = "BR") -> list[dict]:
+    return _get("/promotions", country=pais)
+
+
+def checar_devolucao(order_id: str, sku: str) -> dict:
+    """Elegibilidade de devolução calculada pela API (só leitura, apesar do POST)."""
+    return _post("/returns/check-eligibility", {"order_id": order_id, "sku": sku})
 
 
 if __name__ == "__main__":
-    comandos = {"pedido": consultar_pedido, "envio": consultar_envio, "produto": buscar_produto}
-    if len(sys.argv) != 3 or sys.argv[1] not in comandos:
-        print(
-            "Uso: python quantum_client.py pedido ORD-2026-10005\n"
-            "     python quantum_client.py envio ORD-2026-10005\n"
-            '     python quantum_client.py produto "buds"'
-        )
+    comandos = {
+        "pedido": consultar_pedido,
+        "envio": consultar_envio,
+        "cliente": consultar_cliente,
+        "email": lambda email: buscar_clientes(email=email),
+        "politicas": listar_politicas,
+        "kb": lambda: info_kb(),
+    }
+    if len(sys.argv) < 2 or sys.argv[1] not in comandos:
+        print(__doc__.split("Teste no terminal:")[1])
         sys.exit(2)
-    print(f"[modo {config.QUANTUM_API_MODE}]")
     try:
-        resultado = comandos[sys.argv[1]](sys.argv[2])
-    except (LookupError, httpx.HTTPError, NotImplementedError) as erro:
+        resultado = comandos[sys.argv[1]](*sys.argv[2:])
+    except (LookupError, httpx.HTTPError) as erro:
         print(f"{type(erro).__name__}: {erro}")
         sys.exit(1)
     print(json.dumps(resultado, ensure_ascii=False, indent=2))

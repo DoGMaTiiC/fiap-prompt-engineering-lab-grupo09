@@ -1,52 +1,94 @@
-"""Orquestração do Quantum Knowledge Agent.
+"""Orquestração do Quantum Knowledge Agent com ferramentas. Pronto: não precisa mexer.
 
-Fluxo completo (o que vocês vão construir):
+Loop do agente (a cada mensagem do cliente):
 
-    1. rotear    -> router.rotear(mensagem) decide: pedido, politica, ambos, recusa ou outros
-    2. buscar    -> kb.buscar(pergunta) traz os trechos das políticas com score
-    3. consultar -> quantum_client.consultar_pedido(numero) e consultar_envio(numero) trazem os dados reais
-    4. gerar     -> monta o prompt de prompts/agente_v1.md e chama llm_client.gerar(prompt)
-    5. validar   -> confere o JSON do LLM contra o ChatResponse antes de devolver ao front
+    1. monta a conversa: histórico da sessão + mensagem nova
+    2. chama o LLM com o prompt de sistema (prompts/agente_v1.md) e as ferramentas (tools.FERRAMENTAS)
+    3. se o LLM pediu ferramentas: executa cada uma (tools.executar), devolve o resultado e volta ao 2
+    4. se o LLM respondeu texto: é a resposta final, um JSON no formato ChatResponse
+    5. valida: só aceita fontes que vieram de buscar_base_conhecimento, com o score real da busca
 
-No estado inicial, responder() só devolve "Backend no ar." para provar a integração com o front.
+O que é de vocês: o prompt (prompts/agente_v1.md) e as regras dentro de tools.py.
 """
 
+import json
+import logging
+import re
 from pathlib import Path
 
+from pydantic import ValidationError
+
 import config
-from schemas import ChatRequest, ChatResponse
+import llm_client
+import tools
+from schemas import Chamada, ChatRequest, ChatResponse, Fonte
 
-# Score mínimo de similaridade para aceitar um trecho como evidência (Lab 2 · Parte 1 ajuda a escolher).
-LIMIAR = config.KB_LIMIAR
+logger = logging.getLogger("quantum.agent")
 
-# Resposta fixa para tentativas de burlar as regras (intent "recusa").
-RECUSA = (
-    "Não posso fazer isso. Posso ajudar com dúvidas sobre pedidos, trocas, "
-    "devoluções, garantia e outras políticas da Quantum Commerce."
-)
-
-# Resposta fixa quando não há evidência suficiente (needs_human = true).
-CONFIRMAR = (
-    "Não encontrei essa informação nas políticas da Quantum Commerce. "
-    "Vou encaminhar para um atendente humano confirmar com você."
-)
-
-# Modelo do prompt. É usado com .format(documentos=..., dados_pedido=..., pergunta=...).
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "agente_v1.md"
 
+# Resposta quando o LLM não chega a uma resposta final dentro de AGENTE_MAX_PASSOS rodadas.
+SEM_RESPOSTA = "Não consegui concluir o seu atendimento agora. Um atendente humano vai assumir."
 
-def como_xml(trechos: list[dict]) -> str:
-    """Converte os trechos devolvidos por kb.buscar() em XML para o bloco <documentos> do prompt.
+# Conversa de cada sessão, em memória (zera quando o backend reinicia ou em "Nova conversa").
+_SESSOES: dict[str, list[dict]] = {}
+_HISTORICO_MAX = 20  # mensagens guardadas por sessão
 
-    Cada trecho vira uma linha no formato:
+_COMENTARIO = re.compile(r"<!--.*?-->", re.DOTALL)
+_CERCA = re.compile(r"^```(?:json)?\s*|\s*```$")
 
-        <doc id="quantum_returns.md" secao="3.1" score="0.84">texto do trecho</doc>
 
-    Score com 2 casas decimais. Lista vazia vira string vazia.
-    """
-    # TODO [Lab 2 · Parte 2] Gere uma tag <doc> por trecho e junte com "\n".
-    # Dica: use t["doc"], t["secao"], t["score"] e t["texto"]; formate o score com f"{score:.2f}".
-    raise NotImplementedError("Lab 2 · Parte 2: implemente como_xml(trechos) em agent.py")
+def prompt_sistema() -> str:
+    """O prompt de sistema, sem os comentários <!-- --> (eles são instruções para vocês, não para o LLM)."""
+    return _COMENTARIO.sub("", PROMPT_PATH.read_text(encoding="utf-8")).strip()
+
+
+def _historico(session_id: str) -> list[dict]:
+    """Histórico enxuto: começa sempre numa mensagem do cliente, para não cortar uma rodada de ferramenta."""
+    historico = _SESSOES.get(session_id, [])[-_HISTORICO_MAX:]
+    while historico and historico[0]["papel"] != "usuario":
+        historico = historico[1:]
+    return historico
+
+
+def _interpretar(texto: str, intent_padrao: str) -> ChatResponse:
+    """Lê o JSON final do LLM. Se o modelo respondeu texto solto, usa o texto como answer."""
+    bruto = _CERCA.sub("", texto.strip())
+    inicio, fim = bruto.find("{"), bruto.rfind("}")
+    if inicio != -1 and fim > inicio:
+        try:
+            return ChatResponse.model_validate_json(bruto[inicio : fim + 1])
+        except ValidationError:
+            logger.warning("JSON final fora do contrato: %s", bruto[:300])
+    return ChatResponse(answer=texto.strip() or SEM_RESPOSTA, intent=intent_padrao)
+
+
+def _validar_fontes(resposta: ChatResponse, trechos_vistos: dict[tuple[str, str], float]) -> ChatResponse:
+    """Descarta fontes que a busca não devolveu e troca o score pelo valor real da busca."""
+    fontes = []
+    for f in resposta.sources:
+        chave = (f.doc, f.secao)
+        if chave in trechos_vistos and chave not in {(x.doc, x.secao) for x in fontes}:
+            fontes.append(Fonte(doc=f.doc, secao=f.secao, score=trechos_vistos[chave]))
+        else:
+            logger.warning("Fonte citada pelo LLM e não devolvida pela busca: %s · %s", f.doc, f.secao)
+    resposta.sources = fontes
+    return resposta
+
+
+def _intent_pelas_ferramentas(chamadas: list[Chamada]) -> str:
+    nomes = {c.nome for c in chamadas}
+    if "criar_cupom" in nomes:
+        return "cupom"
+    consultou_pedido = "consultar_pedido" in nomes
+    consultou_kb = bool(nomes & {"buscar_base_conhecimento", "consultar_politicas"})
+    if consultou_pedido and consultou_kb:
+        return "ambos"
+    if consultou_pedido:
+        return "pedido"
+    if consultou_kb:
+        return "politica"
+    return "outros"
 
 
 def responder(req: ChatRequest) -> ChatResponse:
@@ -54,23 +96,33 @@ def responder(req: ChatRequest) -> ChatResponse:
 
     Qualquer exceção lançada aqui é capturada em main.py e vira needs_human = true.
     """
-    # TODO [Lab 2 · Parte 2] Etapa 1 · ROTEAR
-    # Dica: intent = router.rotear(req.message). Se for "recusa", devolva RECUSA com intent="recusa".
+    sistema = prompt_sistema()
+    conversa = _historico(req.session_id) + [{"papel": "usuario", "texto": req.message}]
+    executadas: list[Chamada] = []
+    trechos_vistos: dict[tuple[str, str], float] = {}
 
-    # TODO [Lab 2 · Parte 2] Etapa 2 · BUSCAR
-    # Dica: para "politica" ou "ambos", trechos = kb.buscar(req.message, k=3)
-    # e descarte os que tiverem score < LIMIAR. Sem trechos: devolva CONFIRMAR com needs_human=True.
+    for passo in range(config.AGENTE_MAX_PASSOS):
+        r = llm_client.conversar(sistema, conversa, tools.FERRAMENTAS)
+        conversa.append({"papel": "assistente", "texto": r.texto, "chamadas": r.chamadas, "bruto": r.bruto})
 
-    # TODO [Lab 1 · Parte 3] Etapa 3 · CONSULTAR (rota de pedido)
-    # Dica: para "pedido" ou "ambos", extraia o número com router.PEDIDO.search(req.message) e chame
-    # quantum_client.consultar_pedido(numero) e consultar_envio(numero). Trate httpx.HTTPError e LookupError.
+        if not r.chamadas:
+            resposta = _interpretar(r.texto, _intent_pelas_ferramentas(executadas))
+            resposta = _validar_fontes(resposta, trechos_vistos)
+            if resposta.intent == "desconhecida":
+                resposta.intent = _intent_pelas_ferramentas(executadas)
+            resposta.ferramentas = executadas
+            _SESSOES[req.session_id] = conversa
+            return resposta
 
-    # TODO [Lab 2 · Parte 2] Etapa 4 · GERAR
-    # Dica: PROMPT_PATH.read_text(encoding="utf-8").format(documentos=como_xml(trechos),
-    # dados_pedido=json.dumps(pedido, ensure_ascii=False), pergunta=req.message) e llm_client.gerar(prompt).
+        for c in r.chamadas:
+            resultado = tools.executar(c["nome"], c["argumentos"])
+            logger.info("passo %d · %s(%s) -> %s", passo + 1, c["nome"], c["argumentos"], "erro" if "erro" in resultado else "ok")
+            executadas.append(Chamada(nome=c["nome"], argumentos=c["argumentos"], ok="erro" not in resultado))
+            for t in resultado.get("trechos", []):
+                trechos_vistos[(t["doc"], t["secao"])] = t["score"]
+            conversa.append(
+                {"papel": "ferramenta", "id": c["id"], "nome": c["nome"], "resultado": json.dumps(resultado, ensure_ascii=False, default=str)}
+            )
 
-    # TODO [Lab 2 · Parte 2] Etapa 5 · VALIDAR
-    # Dica: ChatResponse.model_validate_json(saida_do_llm). Confira se cada fonte citada
-    # veio da busca (doc + secao) e use o score real do kb, nunca o que o LLM escreveu.
-
-    return ChatResponse(answer="Backend no ar.", intent="desconhecida")
+    logger.warning("Agente passou de %d passos sem resposta final (session_id=%s)", config.AGENTE_MAX_PASSOS, req.session_id)
+    return ChatResponse(answer=SEM_RESPOSTA, needs_human=True, intent=_intent_pelas_ferramentas(executadas), ferramentas=executadas)

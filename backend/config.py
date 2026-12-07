@@ -25,21 +25,23 @@ QUANTUM_API_URL = _ler(
     "QUANTUM_API_URL", "https://tool-automation-fiap-production.up.railway.app/api/v1"
 ).rstrip("/")
 QUANTUM_LAB_GROUP = _ler("QUANTUM_LAB_GROUP", "anonymous")
-QUANTUM_API_MODE = _ler("QUANTUM_API_MODE", "mock").lower()  # mock | real
 
 # LLM
 LLM_PROVIDER = _ler("LLM_PROVIDER", "mock").lower()  # mock | openai | anthropic | gemini
 LLM_API_KEY = _ler("LLM_API_KEY")
-LLM_MODEL = _ler("LLM_MODEL")  # ex.: o mesmo modelo usado na Aula 01
+LLM_MODEL = _ler("LLM_MODEL")
+LLM_BASE_URL = _ler("LLM_BASE_URL").rstrip("/")  # gateway compatível (ex.: FIAP AI Gateway)
+# Só para modelos de raciocínio com LLM_PROVIDER=openai: minimal, low, medium ou high.
+LLM_REASONING_EFFORT = _ler("LLM_REASONING_EFFORT").lower()
 
-# Base de conhecimento (Lab 2)
-EMBEDDING_MODEL = _ler("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
-KB_LIMIAR = float(_ler("KB_LIMIAR", "0.80"))
-DATASET_DIR = (BASE_DIR / _ler("DATASET_DIR", "../dataset")).resolve()
-KB_INDEX_DIR = BASE_DIR / "kb_index"
+# Agente: quantas rodadas de ferramenta o LLM pode fazer antes de desistir
+AGENTE_MAX_PASSOS = int(_ler("AGENTE_MAX_PASSOS", "6"))
 
-if QUANTUM_API_MODE not in {"mock", "real"}:
-    raise ValueError(f"QUANTUM_API_MODE inválido: {QUANTUM_API_MODE!r}. Use 'mock' ou 'real'.")
+# Base de conhecimento: score mínimo (0 a 1) para um trecho valer como evidência
+KB_LIMIAR = float(_ler("KB_LIMIAR", "0.15"))
+
+# Cupons emitidos pelo agente (a API da Quantum não tem coleção de cupons)
+CUPONS_PATH = BASE_DIR / "data" / "cupons.json"
 
 if LLM_PROVIDER not in {"mock", "openai", "anthropic", "gemini"}:
     raise ValueError(

@@ -327,6 +327,32 @@ textarea {
   color: var(--text);
 }
 
+.ferramentas {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ferramenta {
+  border: 1px dashed var(--border-2);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ferramenta__nome {
+  color: var(--text);
+}
+
+.ferramenta--erro {
+  border-color: var(--danger);
+}
+
 /* ---------------------------------------------------------------- faixas */
 .faixa {
   border-left: 4px solid var(--warning);

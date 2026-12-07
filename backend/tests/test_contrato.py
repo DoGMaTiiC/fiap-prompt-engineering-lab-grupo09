@@ -10,7 +10,7 @@ from main import app
 
 client = TestClient(app)
 
-INTENTS = {"pedido", "politica", "ambos", "recusa", "outros", "desconhecida"}
+INTENTS = {"pedido", "politica", "cupom", "ambos", "recusa", "outros", "desconhecida"}
 
 
 def test_health():
@@ -24,7 +24,7 @@ def test_chat_campos_e_tipos():
     assert resp.status_code == 200
     dados = resp.json()
 
-    assert set(dados) == {"answer", "sources", "needs_human", "intent"}
+    assert set(dados) == {"answer", "sources", "needs_human", "intent", "ferramentas"}
     assert isinstance(dados["answer"], str) and dados["answer"]
     assert isinstance(dados["sources"], list)
     assert isinstance(dados["needs_human"], bool)
@@ -35,6 +35,9 @@ def test_chat_campos_e_tipos():
         assert isinstance(fonte["doc"], str)
         assert isinstance(fonte["secao"], str)
         assert isinstance(fonte["score"], (int, float))
+
+    for chamada in dados["ferramentas"]:
+        assert set(chamada) == {"nome", "argumentos", "ok"}
 
 
 def test_mensagem_vazia_e_rejeitada():

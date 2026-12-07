@@ -1,6 +1,6 @@
 // Contrato da API entre o front e o backend. Não altere os nomes dos campos.
 
-export type Intent = 'pedido' | 'politica' | 'ambos' | 'recusa' | 'outros' | 'desconhecida';
+export type Intent = 'pedido' | 'politica' | 'cupom' | 'ambos' | 'recusa' | 'outros' | 'desconhecida';
 
 export interface ChatRequest {
   session_id: string;
@@ -13,11 +13,19 @@ export interface Fonte {
   score: number; // 0 a 1
 }
 
+// Uma ferramenta que o agente executou para montar a resposta
+export interface Chamada {
+  nome: string; // ex.: "consultar_pedido"
+  argumentos: Record<string, unknown>;
+  ok: boolean; // false quando a ferramenta devolveu erro ou a regra recusou
+}
+
 export interface ChatResponse {
   answer: string;
   sources: Fonte[];
   needs_human: boolean;
   intent: Intent;
+  ferramentas: Chamada[];
 }
 
 export interface HealthResponse {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ChatResponse, Fonte } from '../types';
+import type { Chamada, ChatResponse, Fonte } from '../types';
 
 export type Mensagem =
   | { id: string; papel: 'usuario'; texto: string }
@@ -17,11 +17,28 @@ function ChipFonte({ fonte }: { fonte: Fonte }) {
   );
 }
 
+function ChipFerramenta({ chamada }: { chamada: Chamada }) {
+  const args = Object.values(chamada.argumentos).map(String).join(', ');
+  return (
+    <li className={`ferramenta${chamada.ok ? '' : ' ferramenta--erro'}`} title={JSON.stringify(chamada.argumentos)}>
+      <span className="ferramenta__nome">{chamada.nome}</span>({args.length > 48 ? `${args.slice(0, 48)}…` : args})
+      {!chamada.ok && <span className="sr-only"> (erro)</span>}
+    </li>
+  );
+}
+
 function MensagemAgente({ resposta }: { resposta: ChatResponse }) {
   return (
     <article className="msg msg--agente">
       <span className="sr-only">Agente: </span>
       <p className="eyebrow msg__intent">{resposta.intent}</p>
+      {resposta.ferramentas.length > 0 && (
+        <ul className="ferramentas" aria-label="Ferramentas usadas">
+          {resposta.ferramentas.map((c, i) => (
+            <ChipFerramenta key={`${c.nome}-${i}`} chamada={c} />
+          ))}
+        </ul>
+      )}
       <div className="msg__texto">{resposta.answer}</div>
       {resposta.sources.length > 0 && (
         <ul className="fontes" aria-label="Fontes">

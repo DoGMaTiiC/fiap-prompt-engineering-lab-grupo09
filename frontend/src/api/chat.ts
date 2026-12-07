@@ -1,14 +1,14 @@
 // Toda chamada HTTP do front fica neste arquivo.
 // O front fala SÓ com o backend: nenhuma chave, LLM ou API da Quantum é chamada daqui.
 
-import type { ChatRequest, ChatResponse, Fonte, HealthResponse, Intent } from '../types';
+import type { Chamada, ChatRequest, ChatResponse, Fonte, HealthResponse, Intent } from '../types';
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
 const TIMEOUT_CHAT_MS = 60_000;
 const TIMEOUT_HEALTH_MS = 4_000;
 
-const INTENTS: Intent[] = ['pedido', 'politica', 'ambos', 'recusa', 'outros', 'desconhecida'];
+const INTENTS: Intent[] = ['pedido', 'politica', 'cupom', 'ambos', 'recusa', 'outros', 'desconhecida'];
 
 /** O backend não respondeu: está fora do ar, a URL está errada ou o CORS bloqueou. */
 export class ErroConexao extends Error {
@@ -63,8 +63,18 @@ function validarContrato(dados: unknown): ChatResponse {
         .map((s) => ({ doc: String(s.doc ?? ''), secao: String(s.secao ?? ''), score: Number(s.score) }))
     : [];
 
+  const ferramentas: Chamada[] = Array.isArray(d.ferramentas)
+    ? d.ferramentas
+        .filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null)
+        .map((c) => ({
+          nome: String(c.nome ?? ''),
+          argumentos: typeof c.argumentos === 'object' && c.argumentos !== null ? (c.argumentos as Record<string, unknown>) : {},
+          ok: c.ok === true,
+        }))
+    : [];
+
   const intent = INTENTS.includes(d.intent as Intent) ? (d.intent as Intent) : 'desconhecida';
-  return { answer: d.answer, sources, needs_human: d.needs_human === true, intent };
+  return { answer: d.answer, sources, needs_human: d.needs_human === true, intent, ferramentas };
 }
 
 export async function enviarMensagem(sessionId: string, message: string): Promise<ResultadoChat> {
