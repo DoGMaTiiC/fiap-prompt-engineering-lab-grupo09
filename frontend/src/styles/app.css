@@ -526,6 +526,85 @@ textarea {
   padding: 10px 12px;
 }
 
+.endpoints {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.endpoints__titulo {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.endpoints__titulo span {
+  color: var(--muted);
+  font-weight: 400;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.endpoints__lista {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.endpoints__lista ul {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.endpoints__nome {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.endpoint {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.endpoint--vazio {
+  color: var(--muted);
+}
+
+.endpoint__metodo {
+  flex: none;
+  width: 3.5em;
+  color: var(--muted);
+}
+
+.endpoint__rota {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.endpoint__status {
+  flex: none;
+  margin-left: auto;
+}
+
+.endpoint__status--ok {
+  color: var(--success);
+}
+
+.endpoint__status--cache {
+  color: var(--muted);
+}
+
+.endpoint__status--erro {
+  color: var(--danger);
+}
+
 /* ---------------------------------------------------------------- rodapé */
 .rodape {
   font-size: 11px;

@@ -1,7 +1,7 @@
 // Toda chamada HTTP do front fica neste arquivo.
 // O front fala SÓ com o backend: nenhuma chave, LLM ou API da Quantum é chamada daqui.
 
-import type { Chamada, ChatRequest, ChatResponse, Fonte, HealthResponse, Intent } from '../types';
+import type { Chamada, ChatRequest, ChatResponse, Endpoint, Fonte, HealthResponse, Intent } from '../types';
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -52,6 +52,27 @@ export interface ResultadoChat {
   latenciaMs: number;
 }
 
+const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+
+/** Lê o campo "ferramentas" da resposta, tolerando campos ausentes. Usado também pelo painel Inspecionar. */
+export function lerFerramentas(bruto: unknown): Chamada[] {
+  if (!Array.isArray(bruto)) return [];
+  return bruto.filter(ehObjeto).map((c) => ({
+    nome: String(c.nome ?? ''),
+    argumentos: ehObjeto(c.argumentos) ? c.argumentos : {},
+    ok: c.ok === true,
+    endpoints: Array.isArray(c.endpoints)
+      ? c.endpoints.filter(ehObjeto).map(
+          (e): Endpoint => ({
+            metodo: String(e.metodo ?? ''),
+            rota: String(e.rota ?? ''),
+            status: typeof e.status === 'number' ? e.status : String(e.status ?? ''),
+          }),
+        )
+      : [],
+  }));
+}
+
 function validarContrato(dados: unknown): ChatResponse {
   if (typeof dados !== 'object' || dados === null) throw new ErroContrato('o corpo não é um objeto JSON');
   const d = dados as Record<string, unknown>;
@@ -63,15 +84,7 @@ function validarContrato(dados: unknown): ChatResponse {
         .map((s) => ({ doc: String(s.doc ?? ''), secao: String(s.secao ?? ''), score: Number(s.score) }))
     : [];
 
-  const ferramentas: Chamada[] = Array.isArray(d.ferramentas)
-    ? d.ferramentas
-        .filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null)
-        .map((c) => ({
-          nome: String(c.nome ?? ''),
-          argumentos: typeof c.argumentos === 'object' && c.argumentos !== null ? (c.argumentos as Record<string, unknown>) : {},
-          ok: c.ok === true,
-        }))
-    : [];
+  const ferramentas = lerFerramentas(d.ferramentas);
 
   const intent = INTENTS.includes(d.intent as Intent) ? (d.intent as Intent) : 'desconhecida';
   return { answer: d.answer, sources, needs_human: d.needs_human === true, intent, ferramentas };

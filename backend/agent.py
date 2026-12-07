@@ -115,9 +115,11 @@ def responder(req: ChatRequest) -> ChatResponse:
             return resposta
 
         for c in r.chamadas:
-            resultado = tools.executar(c["nome"], c["argumentos"])
+            resultado, endpoints = tools.executar_registrando(c["nome"], c["argumentos"])
             logger.info("passo %d · %s(%s) -> %s", passo + 1, c["nome"], c["argumentos"], "erro" if "erro" in resultado else "ok")
-            executadas.append(Chamada(nome=c["nome"], argumentos=c["argumentos"], ok="erro" not in resultado))
+            executadas.append(
+                Chamada(nome=c["nome"], argumentos=c["argumentos"], ok="erro" not in resultado, endpoints=endpoints)
+            )
             for t in resultado.get("trechos", []):
                 trechos_vistos[(t["doc"], t["secao"])] = t["score"]
             conversa.append(

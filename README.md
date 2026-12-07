@@ -268,7 +268,16 @@ Resposta:
   "needs_human": false,
   "intent": "pedido",
   "ferramentas": [
-    { "nome": "consultar_pedido", "argumentos": { "order_id": "ORD-2026-10005" }, "ok": true }
+    {
+      "nome": "consultar_pedido",
+      "argumentos": { "order_id": "ORD-2026-10005" },
+      "ok": true,
+      "endpoints": [
+        { "metodo": "GET", "rota": "/orders/ORD-2026-10005", "status": 200 },
+        { "metodo": "GET", "rota": "/orders/ORD-2026-10005/shipment", "status": 200 },
+        { "metodo": "GET", "rota": "/customers/CUS-1001/returns", "status": 200 }
+      ]
+    }
   ]
 }
 ```
@@ -277,6 +286,9 @@ Resposta:
   informar, o backend deduz pelas ferramentas chamadas.
 - `sources`: só trechos que a busca devolveu nesta mensagem, com o score real.
 - `ferramentas`: preenchido pelo backend; o front mostra acima da resposta (em vermelho quando `ok` é `false`).
+- `ferramentas[].endpoints`: as rotas da API da Quantum (a partir de `/api/v1`) que cada ferramenta consultou,
+  com o status HTTP. `"cache"` quer dizer que o dado já estava em memória (os trechos da base são baixados
+  uma vez só). O painel **Inspecionar** do front lista esses endpoints por ferramenta, acima do JSON bruto.
 - Qualquer exceção vira `needs_human = true` com uma mensagem padrão. A rota nunca quebra.
 
 O histórico da conversa fica em memória por `session_id` e zera ao reiniciar o backend ou ao clicar

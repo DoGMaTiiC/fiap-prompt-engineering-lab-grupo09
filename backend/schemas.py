@@ -18,12 +18,21 @@ class Fonte(BaseModel):
     score: float  # similaridade de 0 a 1, calculada pela busca (nunca pelo LLM)
 
 
+class Endpoint(BaseModel):
+    """Uma chamada à API da Quantum Commerce feita por uma ferramenta."""
+
+    metodo: str  # GET ou POST
+    rota: str  # caminho a partir de /api/v1, ex.: "/orders/ORD-2026-10005"
+    status: int | str  # status HTTP; "cache" quando o dado já estava em memória; "sem resposta" se a rede falhou
+
+
 class Chamada(BaseModel):
     """Uma ferramenta executada pelo agente nesta resposta (aparece no painel Inspecionar)."""
 
     nome: str
     argumentos: dict
     ok: bool  # False quando a ferramenta devolveu {"erro": ...}
+    endpoints: list[Endpoint] = []
 
 
 class ChatResponse(BaseModel):

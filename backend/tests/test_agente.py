@@ -100,3 +100,31 @@ def test_historico_da_sessao_vai_para_o_llm(monkeypatch):
 
 def test_prompt_sistema_sem_comentarios():
     assert "<!--" not in agent.prompt_sistema()
+
+
+def test_endpoints_da_api_sao_registrados_por_ferramenta(monkeypatch):
+    import httpx
+
+    import config
+    import quantum_client
+
+    def get_falso(url, params=None, **_):
+        req = httpx.Request("GET", url, params=params)
+        return httpx.Response(200, json={"id": "ORD-2026-10005"}, request=req)
+
+    monkeypatch.setattr(quantum_client.httpx, "get", get_falso)
+    monkeypatch.setattr(config, "QUANTUM_API_URL", "https://api.teste/api/v1")
+    with quantum_client.registrar() as endpoints:
+        quantum_client._get("/orders/ORD-2026-10005")
+        quantum_client._get("/customers/search", email="a@b.com")
+    assert endpoints == [
+        {"metodo": "GET", "rota": "/orders/ORD-2026-10005", "status": 200},
+        {"metodo": "GET", "rota": "/customers/search?email=a@b.com", "status": 200},
+    ]
+
+
+def test_resposta_traz_os_endpoints_de_cada_ferramenta():
+    _perguntar("Quantos dias tenho para devolver?")  # primeira busca baixa os chunks
+    r = _perguntar("E para trocar?")
+    assert r.ferramentas[0].endpoints[0].rota == "/kb/chunks"
+    assert r.ferramentas[0].endpoints[0].status == "cache"

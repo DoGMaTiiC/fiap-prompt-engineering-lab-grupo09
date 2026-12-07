@@ -263,6 +263,17 @@ def executar(nome: str, argumentos: dict) -> dict:
     """Executa a ferramenta pedida pelo LLM. Erros viram {"erro": ...} para o LLM explicar ao cliente."""
     if nome not in _POR_NOME:
         return {"erro": f"Ferramenta desconhecida: {nome}"}
+    return _executar(nome, argumentos)
+
+
+def executar_registrando(nome: str, argumentos: dict) -> tuple[dict, list[dict]]:
+    """Como executar(), e devolve também os endpoints da API consultados: [{"metodo", "rota", "status"}]."""
+    with quantum_client.registrar() as endpoints:
+        resultado = executar(nome, argumentos)
+    return resultado, endpoints
+
+
+def _executar(nome: str, argumentos: dict) -> dict:
     try:
         return _POR_NOME[nome]["funcao"](**argumentos)
     except RegraNegada as erro:

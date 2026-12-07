@@ -13,11 +13,19 @@ export interface Fonte {
   score: number; // 0 a 1
 }
 
+// Uma chamada à API da Quantum Commerce feita por uma ferramenta
+export interface Endpoint {
+  metodo: string; // GET ou POST
+  rota: string; // a partir de /api/v1, ex.: "/orders/ORD-2026-10005"
+  status: number | string; // status HTTP, "cache" ou "sem resposta"
+}
+
 // Uma ferramenta que o agente executou para montar a resposta
 export interface Chamada {
   nome: string; // ex.: "consultar_pedido"
   argumentos: Record<string, unknown>;
   ok: boolean; // false quando a ferramenta devolveu erro ou a regra recusou
+  endpoints: Endpoint[];
 }
 
 export interface ChatResponse {

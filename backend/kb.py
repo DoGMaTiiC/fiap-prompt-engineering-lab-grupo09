@@ -52,6 +52,9 @@ def buscar(pergunta: str, k: int = 3) -> list[dict]:
 
     Cada item: {"doc", "secao", "titulo", "categoria", "versao", "vigencia", "texto", "score"}.
     """
+    if _indice.cache_info().currsize:
+        # Os trechos já foram baixados de /kb/chunks numa busca anterior e estão em memória.
+        quantum_client.anotar("GET", "/kb/chunks", "cache")
     trechos, vetores, idf = _indice()
     q = {t: (1 + math.log(tf)) * idf[t] for t, tf in Counter(_termos(pergunta)).items() if t in idf}
     norma = math.sqrt(sum(x * x for x in q.values())) or 1.0

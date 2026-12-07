@@ -26,6 +26,9 @@ Teste no terminal:
 
 import json
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
+from urllib.parse import unquote
 
 import httpx
 
@@ -54,18 +57,55 @@ def _tratar(resp: httpx.Response):
     return resp.json()
 
 
+# Chamadas feitas à API enquanto uma ferramenta roda (aparecem no painel Inspecionar do front).
+_chamadas: ContextVar[list[dict] | None] = ContextVar("chamadas_api", default=None)
+
+
+@contextmanager
+def registrar():
+    """Guarda numa lista cada chamada à API feita dentro do bloco with."""
+    lista: list[dict] = []
+    token = _chamadas.set(lista)
+    try:
+        yield lista
+    finally:
+        _chamadas.reset(token)
+
+
+def anotar(metodo: str, rota: str, status: int | str) -> None:
+    lista = _chamadas.get()
+    if lista is not None:
+        lista.append({"metodo": metodo, "rota": rota, "status": status})
+
+
+def _rota(resp: httpx.Response) -> str:
+    """Caminho a partir de /api/v1, com a query string (ex.: /customers/search?email=...)."""
+    url = unquote(str(resp.request.url))  # legível: e-mail com @, espaço em vez de %20
+    return url.removeprefix(config.QUANTUM_API_URL) or "/"
+
+
 def _get(caminho: str, **params):
     params = {k: v for k, v in params.items() if v is not None}
-    resp = httpx.get(
-        f"{config.QUANTUM_API_URL}{caminho}", params=params, headers=_cabecalhos(), timeout=TIMEOUT_S
-    )
+    try:
+        resp = httpx.get(
+            f"{config.QUANTUM_API_URL}{caminho}", params=params, headers=_cabecalhos(), timeout=TIMEOUT_S
+        )
+    except httpx.HTTPError:
+        anotar("GET", caminho, "sem resposta")
+        raise
+    anotar("GET", _rota(resp), resp.status_code)
     return _tratar(resp)
 
 
 def _post(caminho: str, corpo: dict):
-    resp = httpx.post(
-        f"{config.QUANTUM_API_URL}{caminho}", json=corpo, headers=_cabecalhos(), timeout=TIMEOUT_S
-    )
+    try:
+        resp = httpx.post(
+            f"{config.QUANTUM_API_URL}{caminho}", json=corpo, headers=_cabecalhos(), timeout=TIMEOUT_S
+        )
+    except httpx.HTTPError:
+        anotar("POST", caminho, "sem resposta")
+        raise
+    anotar("POST", _rota(resp), resp.status_code)
     return _tratar(resp)
 
 

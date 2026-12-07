@@ -37,7 +37,9 @@ def test_chat_campos_e_tipos():
         assert isinstance(fonte["score"], (int, float))
 
     for chamada in dados["ferramentas"]:
-        assert set(chamada) == {"nome", "argumentos", "ok"}
+        assert set(chamada) == {"nome", "argumentos", "ok", "endpoints"}
+        for endpoint in chamada["endpoints"]:
+            assert set(endpoint) == {"metodo", "rota", "status"}
 
 
 def test_mensagem_vazia_e_rejeitada():
