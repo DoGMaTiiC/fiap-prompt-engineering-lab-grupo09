@@ -69,6 +69,6 @@ if __name__ == "__main__":
         print('Uso: python kb.py "Quantos dias tenho para devolver?"')
         sys.exit(2)
     for pos, t in enumerate(buscar(sys.argv[1], k=5), start=1):
-        marca = "ok " if t["score"] >= config.KB_LIMIAR else "   "
+        marca = "ok " if t["score"] >= config.KB_SCORE_MINIMO else "   "
         print(f"{pos}. {marca}{t['score']:.3f}  {t['doc']} · {t['secao']} · {t['titulo']}")
-    print(f"\n(limiar atual: {config.KB_LIMIAR:.2f})")
+    print(f"\n(KB_SCORE_MINIMO atual: {config.KB_SCORE_MINIMO:.2f})")

@@ -50,7 +50,7 @@ def buscar_base_conhecimento(pergunta: str) -> dict:
 
     # TODO [Aula 06] REGRAS da base de conhecimento. Apague o raise quando escrever a regra.
     # Quais trechos valem como evidência? Sem regra, passariam todos, até os que não têm nada a ver.
-    # Ideias: descartar score < config.KB_LIMIAR (calibre o limiar com `python kb.py "pergunta"`),
+    # Ideias: descartar score < config.KB_SCORE_MINIMO (calibre o limiar com `python kb.py "pergunta"`),
     # limitar a quantidade, preferir a versão vigente. Se nada sobrar, devolva a lista vazia:
     # o prompt deve mandar o agente encaminhar para um humano (needs_human = true).
     raise NotImplementedError("Aula 06: escreva as regras da base em tools.buscar_base_conhecimento")

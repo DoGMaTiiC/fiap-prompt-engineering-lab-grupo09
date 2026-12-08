@@ -140,7 +140,7 @@ npm run dev
 | `LLM_BASE_URL` | Opcional: gateway compatível (ex.: FIAP AI Gateway com `LLM_PROVIDER=openai`). |
 | `LLM_REASONING_EFFORT` | Opcional, só para modelos de raciocínio da OpenAI: `minimal`, `low`, `medium`, `high`. |
 | `AGENTE_MAX_PASSOS` | Máximo de rodadas de ferramenta por mensagem (padrão 6). |
-| `KB_LIMIAR` | Score mínimo (0 a 1) para um trecho da base valer como evidência. Quem aplica é a regra de vocês. |
+| `KB_SCORE_MINIMO` | Score mínimo (0 a 1) para um trecho da base valer como evidência. Quem aplica é a regra de vocês. Não é o `KB_LIMIAR` das aulas anteriores: a busca aqui é lexical e os scores ficam bem mais baixos (algo entre 0,1 e 0,5). |
 
 O `--reload` do uvicorn **não** observa o `.env`: mudou, reinicie.
 
@@ -236,7 +236,7 @@ preferência com `checar(...)`, seção 6) e **apague o `raise`**.
 
 | Onde | Hoje | Decisões do grupo |
 |---|---|---|
-| `buscar_base_conhecimento` | Sem regra, devolveria os 4 trechos, mesmo os que não têm nada a ver | Limiar (`config.KB_LIMIAR`), quantidade, o que fazer sem evidência. Calibre com `python kb.py "pergunta"`. |
+| `buscar_base_conhecimento` | Sem regra, devolveria os 4 trechos, mesmo os que não têm nada a ver | Limiar (`config.KB_SCORE_MINIMO`), quantidade, o que fazer sem evidência. Calibre com `python kb.py "pergunta"`. |
 | `consultar_cliente` | Sem regra, devolveria o cadastro inteiro, inclusive `lifetime_value` | Quais campos o agente pode ver e repassar. |
 | `consultar_pedido` | Sem regra, qualquer pessoa com o número veria o pedido | Exigir e conferir o e-mail do comprador? Quais dados saem? |
 | `criar_cupom` | Sem regra, nenhum cupom sai | Dono do pedido, status, motivos aceitos, teto por segmento/fidelidade, cupom repetido, pedido já reembolsado, quando vira decisão humana. No fim, `percentual_aprovado` e `validade_dias`. |

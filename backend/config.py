@@ -38,7 +38,7 @@ LLM_REASONING_EFFORT = _ler("LLM_REASONING_EFFORT").lower()
 AGENTE_MAX_PASSOS = int(_ler("AGENTE_MAX_PASSOS", "6"))
 
 # Base de conhecimento: score mínimo (0 a 1) para um trecho valer como evidência
-KB_LIMIAR = float(_ler("KB_LIMIAR", "0.15"))
+KB_SCORE_MINIMO = float(_ler("KB_SCORE_MINIMO", "0.15"))
 
 # Cupons emitidos pelo agente (a API da Quantum não tem coleção de cupons)
 CUPONS_PATH = BASE_DIR / "data" / "cupons.json"
