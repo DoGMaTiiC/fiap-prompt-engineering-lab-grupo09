@@ -10,6 +10,7 @@ import json
 import agent
 import kb
 import llm_client
+import rastreio
 import tools
 from schemas import ChatRequest
 
@@ -176,3 +177,48 @@ def test_chat_bloqueado_enquanto_houver_pendencias(monkeypatch):
     assert r.answer.startswith(agent.NAO_CONFIGURADO)
     assert "tools.criar_cupom" in r.answer
     assert r.ferramentas == [] and r.sources == []
+
+
+def test_regras_aplicadas_ficam_registradas(monkeypatch):
+    def ferramenta_com_regras(order_id):
+        rastreio.checar(True, "", regra="pedido existe")
+        rastreio.checar(order_id.startswith("ORD"), "Número inválido.", regra="formato do número")
+        return {"ok": True}
+
+    monkeypatch.setitem(tools._POR_NOME["consultar_reembolso"], "funcao", ferramenta_com_regras)
+    resultado, _, regras = rastreio.executar_registrando("consultar_reembolso", {"order_id": "XYZ"})
+    assert resultado == {"erro": "Recusado pela regra da loja: Número inválido."}
+    assert regras == [
+        {"nome": "pedido existe", "ok": True, "detalhe": ""},
+        {"nome": "formato do número", "ok": False, "detalhe": "Número inválido."},
+    ]
+
+
+def test_regra_negada_sem_checar_e_not_implemented_tambem_aparecem(monkeypatch):
+    def direto(refund_id):
+        raise tools.RegraNegada("Sem acesso.")
+
+    def pendente(refund_id):
+        raise NotImplementedError("Aula 06")
+
+    monkeypatch.setitem(tools._POR_NOME["consultar_reembolso"], "funcao", direto)
+    assert rastreio.executar_registrando("consultar_reembolso", {"refund_id": "R1"})[2] == [
+        {"nome": "regra", "ok": False, "detalhe": "Sem acesso."}
+    ]
+    monkeypatch.setitem(tools._POR_NOME["consultar_reembolso"], "funcao", pendente)
+    assert rastreio.executar_registrando("consultar_reembolso", {"refund_id": "R1"})[2][0]["nome"] == "regra não implementada"
+
+
+def test_etapas_seguem_a_ordem_do_processamento():
+    r = _perguntar("Meu pedido ORD-2026-10005 já chegou?")
+    assert [e.tipo for e in r.etapas] == ["verificacao", "llm", "ferramenta", "llm", "validacao", "resposta"]
+    ferramenta = r.etapas[2]
+    assert ferramenta.ferramenta.nome == "consultar_pedido" and ferramenta.passo == 1
+    assert r.etapas[3].passo == 2
+
+
+def test_bloqueio_aparece_como_etapa(monkeypatch):
+    monkeypatch.setattr(agent, "pendencias", lambda: ["regras: tools.criar_cupom"])
+    r = _perguntar("Oi")
+    assert [(e.tipo, e.status) for e in r.etapas] == [("verificacao", "erro")]
+    assert "tools.criar_cupom" in r.etapas[0].detalhe

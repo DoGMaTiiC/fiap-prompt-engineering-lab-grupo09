@@ -1,7 +1,7 @@
 // Toda chamada HTTP do front fica neste arquivo.
 // O front fala SÓ com o backend: nenhuma chave, LLM ou API da Quantum é chamada daqui.
 
-import type { Chamada, ChatRequest, ChatResponse, Endpoint, Fonte, HealthResponse, Intent } from '../types';
+import type { Chamada, ChatRequest, ChatResponse, Endpoint, Etapa, Fonte, HealthResponse, Intent, TipoEtapa } from '../types';
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -54,22 +54,44 @@ export interface ResultadoChat {
 
 const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 
-/** Lê o campo "ferramentas" da resposta, tolerando campos ausentes. Usado também pelo painel Inspecionar. */
-export function lerFerramentas(bruto: unknown): Chamada[] {
-  if (!Array.isArray(bruto)) return [];
-  return bruto.filter(ehObjeto).map((c) => ({
+const lista = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter(ehObjeto) : []);
+const numeroOuNulo = (x: unknown): number | null => (typeof x === 'number' ? x : null);
+
+function lerChamada(c: Record<string, unknown>): Chamada {
+  return {
     nome: String(c.nome ?? ''),
     argumentos: ehObjeto(c.argumentos) ? c.argumentos : {},
     ok: c.ok === true,
-    endpoints: Array.isArray(c.endpoints)
-      ? c.endpoints.filter(ehObjeto).map(
-          (e): Endpoint => ({
-            metodo: String(e.metodo ?? ''),
-            rota: String(e.rota ?? ''),
-            status: typeof e.status === 'number' ? e.status : String(e.status ?? ''),
-          }),
-        )
-      : [],
+    endpoints: lista(c.endpoints).map(
+      (e): Endpoint => ({
+        metodo: String(e.metodo ?? ''),
+        rota: String(e.rota ?? ''),
+        status: typeof e.status === 'number' ? e.status : String(e.status ?? ''),
+      }),
+    ),
+    regras: lista(c.regras).map((r) => ({ nome: String(r.nome ?? ''), ok: r.ok === true, detalhe: String(r.detalhe ?? '') })),
+    erro: String(c.erro ?? ''),
+    ms: Number(c.ms) || 0,
+  };
+}
+
+/** Lê o campo "ferramentas" da resposta, tolerando campos ausentes. */
+export function lerFerramentas(bruto: unknown): Chamada[] {
+  return lista(bruto).map(lerChamada);
+}
+
+const TIPOS: TipoEtapa[] = ['verificacao', 'llm', 'ferramenta', 'validacao', 'resposta', 'erro'];
+
+/** Lê o campo "etapas" da resposta (o processamento passo a passo). Usado pelo painel Inspecionar. */
+export function lerEtapas(bruto: unknown): Etapa[] {
+  return lista(bruto).map((e) => ({
+    tipo: TIPOS.includes(e.tipo as TipoEtapa) ? (e.tipo as TipoEtapa) : 'erro',
+    titulo: String(e.titulo ?? ''),
+    detalhe: String(e.detalhe ?? ''),
+    status: e.status === 'aviso' || e.status === 'erro' ? e.status : 'ok',
+    passo: numeroOuNulo(e.passo),
+    ms: numeroOuNulo(e.ms),
+    ferramenta: ehObjeto(e.ferramenta) ? lerChamada(e.ferramenta) : null,
   }));
 }
 
@@ -85,9 +107,10 @@ function validarContrato(dados: unknown): ChatResponse {
     : [];
 
   const ferramentas = lerFerramentas(d.ferramentas);
+  const etapas = lerEtapas(d.etapas);
 
   const intent = INTENTS.includes(d.intent as Intent) ? (d.intent as Intent) : 'desconhecida';
-  return { answer: d.answer, sources, needs_human: d.needs_human === true, intent, ferramentas };
+  return { answer: d.answer, sources, needs_human: d.needs_human === true, intent, ferramentas, etapas };
 }
 
 export async function enviarMensagem(sessionId: string, message: string): Promise<ResultadoChat> {

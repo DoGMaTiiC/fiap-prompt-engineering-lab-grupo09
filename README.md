@@ -83,6 +83,7 @@ A cada mensagem do cliente:
     ├── llm_client.py          # tool calling: mock, openai, anthropic, gemini     (pronto)
     ├── quantum_client.py      # todas as APIs da Quantum Commerce                (pronto)
     ├── kb.py                  # busca na base de conhecimento (/kb/chunks)        (pronto)
+    ├── rastreio.py            # registra endpoints e regras para o Inspecionar   (pronto)
     ├── tools.py               # ferramentas do agente                  ← REGRAS do grupo
     ├── prompts/agente_v1.md   # prompt de sistema                      ← PROMPT do grupo
     ├── schemas.py             # contrato com o front
@@ -206,7 +207,17 @@ Antes de o grupo escrever as regras, as quatro ferramentas com regra respondem
 `{"erro": "Ferramenta ainda não disponível: ..."}`: o bloco de regra começa com `raise NotImplementedError`.
 
 Quando uma ferramenta falha ou uma regra recusa, ela devolve `{"erro": "..."}` para o LLM, que explica
-ao cliente. Para recusar dentro de uma regra, use `raise RegraNegada("motivo que o cliente vai ouvir")`.
+ao cliente. Para recusar, use `raise RegraNegada("motivo que o cliente vai ouvir")`.
+
+O painel **Inspecionar** do front mostra as regras aplicadas em cada chamada. Recusas e regras ainda não
+implementadas aparecem sozinhas. Para aparecerem também as regras que **passaram**, escreva cada condição
+com `checar` (de `rastreio.py`), que recusa quando a condição é falsa e registra o resultado:
+
+```python
+from rastreio import checar
+
+checar(pedido["customer_id"] == cliente["id"], "Este pedido não pertence ao e-mail informado.", regra="dono do pedido")
+```
 
 ---
 
@@ -220,8 +231,8 @@ ao cliente. Para recusar dentro de uma regra, use `raise RegraNegada("motivo que
 
 ### 7.1 Regras dentro das ferramentas (`backend/tools.py`)
 
-Cada bloco `TODO [Aula 06] REGRAS` começa com `raise NotImplementedError`. Escreva a regra e **apague o
-`raise`**.
+Cada bloco `TODO [Aula 06] REGRAS` começa com `raise NotImplementedError`. Escreva a regra (de
+preferência com `checar(...)`, seção 6) e **apague o `raise`**.
 
 | Onde | Hoje | Decisões do grupo |
 |---|---|---|
@@ -299,7 +310,16 @@ Resposta:
 - `ferramentas`: preenchido pelo backend; o front mostra acima da resposta (em vermelho quando `ok` é `false`).
 - `ferramentas[].endpoints`: as rotas da API da Quantum (a partir de `/api/v1`) que cada ferramenta consultou,
   com o status HTTP. `"cache"` quer dizer que o dado já estava em memória (os trechos da base são baixados
-  uma vez só). O painel **Inspecionar** do front lista esses endpoints por ferramenta, acima do JSON bruto.
+  uma vez só).
+- `ferramentas[].regras`: as regras avaliadas, com `ok` e o motivo da recusa. Recusas (`RegraNegada`) e
+  regras não implementadas entram sozinhas; as aprovadas, quando escritas com `checar(...)`.
+- `etapas`: o processamento passo a passo, na ordem em que aconteceu: verificação do prompt e das regras,
+  cada rodada do LLM (o que ele decidiu e quanto tempo levou), cada ferramenta (argumentos, regras e
+  endpoints), a validação da resposta (JSON, fontes descartadas, intent deduzido) e a resposta final.
+  Uma exceção no agente aparece como etapa `erro` com a mensagem.
+
+O painel **Inspecionar** do front mostra `etapas` como uma linha do tempo, acima do JSON bruto: verde
+para ok, amarelo para atenção (ex.: fonte descartada, `needs_human`) e vermelho para erro ou recusa.
 - Qualquer exceção vira `needs_human = true` com uma mensagem padrão. A rota nunca quebra.
 
 O histórico da conversa fica em memória por `session_id` e zera ao reiniciar o backend ou ao clicar
@@ -312,7 +332,7 @@ em **Nova conversa**.
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | "Não foi possível falar com o backend em ..." | Backend parado, porta errada ou CORS | Suba o uvicorn na porta 8000; confira `VITE_API_URL` no front e `FRONT_URL` no backend. |
-| "Tive um problema para responder. Um atendente vai assumir." | Exceção no agente (ex.: erro do provedor de LLM) | Leia o traceback no terminal do uvicorn. |
+| "Tive um problema para responder. Um atendente vai assumir." | Exceção no agente (ex.: erro do provedor de LLM) | Abra **Inspecionar**: a etapa de erro mostra a mensagem. O traceback completo está no terminal do uvicorn. |
 | "O agente ainda não está pronto para atender. Falta: ..." | Prompt com seção vazia ou regra com `raise NotImplementedError` | Resolva cada item da lista (seção [7](#7-o-que-vocês-vão-fazer)). O backend relê os arquivos a cada mensagem. |
 | "Ferramenta ainda não disponível" no `python tools.py` | Bloco de regra ainda com `raise NotImplementedError` | Seção [7.1](#71-regras-dentro-das-ferramentas-backendtoolspy). |
 | O agente responde texto solto, sem fontes | Prompt sem a seção FORMATO | Seção [7.2](#72-prompt-do-agente-backendpromptsagente_v1md). |

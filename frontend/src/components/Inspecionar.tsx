@@ -1,50 +1,10 @@
-import { lerFerramentas } from '../api/chat';
-import type { Chamada } from '../types';
+import { lerEtapas } from '../api/chat';
+import { Processamento } from './Processamento';
 
 export interface Inspecao {
   bruto: unknown;
   latenciaMs: number | null;
   status: number | null; // status HTTP; null quando não houve resposta
-}
-
-function classeStatus(status: number | string): string {
-  if (typeof status !== 'number') return status === 'cache' ? 'endpoint__status--cache' : 'endpoint__status--erro';
-  return status < 400 ? 'endpoint__status--ok' : 'endpoint__status--erro';
-}
-
-/** Para cada ferramenta da última resposta, os endpoints da API da Quantum que ela consultou. */
-function Endpoints({ ferramentas }: { ferramentas: Chamada[] }) {
-  if (ferramentas.length === 0) return null;
-  return (
-    <section className="endpoints" aria-label="Endpoints consultados">
-      <p className="endpoints__titulo">
-        Endpoints consultados <span>· API Quantum Commerce /api/v1</span>
-      </p>
-      <ol className="endpoints__lista">
-        {ferramentas.map((f, i) => (
-          <li key={`${f.nome}-${i}`} className="endpoints__ferramenta">
-            <span className="endpoints__nome">
-              {f.nome}
-              {!f.ok && <span className="endpoint__status--erro"> · erro</span>}
-            </span>
-            {f.endpoints.length > 0 ? (
-              <ul>
-                {f.endpoints.map((e, j) => (
-                  <li key={j} className="endpoint">
-                    <span className="endpoint__metodo">{e.metodo}</span>
-                    <span className="endpoint__rota">{e.rota}</span>
-                    <span className={`endpoint__status ${classeStatus(e.status)}`}>{e.status}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="endpoint endpoint--vazio">nenhuma chamada à API</p>
-            )}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
 }
 
 interface Props {
@@ -77,10 +37,10 @@ export function Inspecionar({ aberto, onAlternar, inspecao }: Props) {
                   HTTP: <strong>{inspecao.status ?? 'sem resposta'}</strong>
                 </span>
               </p>
-              <Endpoints
-                ferramentas={
+              <Processamento
+                etapas={
                   typeof inspecao.bruto === 'object' && inspecao.bruto !== null
-                    ? lerFerramentas((inspecao.bruto as Record<string, unknown>).ferramentas)
+                    ? lerEtapas((inspecao.bruto as Record<string, unknown>).etapas)
                     : []
                 }
               />

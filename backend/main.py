@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import agent
 import config
-from schemas import ChatRequest, ChatResponse
+from schemas import ChatRequest, ChatResponse, Etapa
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("quantum")
@@ -34,10 +34,18 @@ def health() -> dict:
 def chat(req: ChatRequest) -> ChatResponse:
     try:
         return agent.responder(req)
-    except Exception:
+    except Exception as erro:
         # A rota nunca quebra: qualquer falha do agente vira atendimento humano.
         logger.exception("Falha ao responder (session_id=%s)", req.session_id)
         return ChatResponse(
             answer="Tive um problema para responder. Um atendente vai assumir.",
             needs_human=True,
+            etapas=[
+                Etapa(
+                    tipo="erro",
+                    status="erro",
+                    titulo="Exceção no agente",
+                    detalhe=f"{type(erro).__name__}: {str(erro)[:300]}\nTraceback completo no terminal do uvicorn.",
+                )
+            ],
         )

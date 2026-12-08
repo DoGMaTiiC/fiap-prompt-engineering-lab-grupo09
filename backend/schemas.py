@@ -26,6 +26,14 @@ class Endpoint(BaseModel):
     status: int | str  # status HTTP; "cache" quando o dado já estava em memória; "sem resposta" se a rede falhou
 
 
+class Regra(BaseModel):
+    """Uma regra de negócio avaliada dentro de uma ferramenta (tools.checar)."""
+
+    nome: str  # ex.: "dono do pedido"
+    ok: bool  # False = a regra recusou
+    detalhe: str = ""  # motivo da recusa
+
+
 class Chamada(BaseModel):
     """Uma ferramenta executada pelo agente nesta resposta (aparece no painel Inspecionar)."""
 
@@ -33,6 +41,21 @@ class Chamada(BaseModel):
     argumentos: dict
     ok: bool  # False quando a ferramenta devolveu {"erro": ...}
     endpoints: list[Endpoint] = []
+    regras: list[Regra] = []
+    erro: str = ""  # a mensagem de {"erro": ...} que voltou para o LLM
+    ms: int = 0
+
+
+class Etapa(BaseModel):
+    """Um passo do processamento da mensagem, na ordem em que aconteceu (painel Inspecionar)."""
+
+    tipo: Literal["verificacao", "llm", "ferramenta", "validacao", "resposta", "erro"]
+    titulo: str
+    detalhe: str = ""
+    status: Literal["ok", "aviso", "erro"] = "ok"
+    passo: int | None = None  # rodada do loop do agente (1, 2, ...)
+    ms: int | None = None
+    ferramenta: Chamada | None = None  # só nas etapas do tipo "ferramenta"
 
 
 class ChatResponse(BaseModel):
@@ -41,3 +64,4 @@ class ChatResponse(BaseModel):
     needs_human: bool = False
     intent: Intent = "desconhecida"
     ferramentas: list[Chamada] = []
+    etapas: list[Etapa] = []

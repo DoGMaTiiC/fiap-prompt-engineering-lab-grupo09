@@ -20,12 +20,35 @@ export interface Endpoint {
   status: number | string; // status HTTP, "cache" ou "sem resposta"
 }
 
+// Uma regra de negócio avaliada dentro de uma ferramenta (tools.checar no backend)
+export interface Regra {
+  nome: string; // ex.: "dono do pedido"
+  ok: boolean; // false = a regra recusou
+  detalhe: string; // motivo da recusa
+}
+
 // Uma ferramenta que o agente executou para montar a resposta
 export interface Chamada {
   nome: string; // ex.: "consultar_pedido"
   argumentos: Record<string, unknown>;
   ok: boolean; // false quando a ferramenta devolveu erro ou a regra recusou
   endpoints: Endpoint[];
+  regras: Regra[];
+  erro: string; // mensagem de erro que voltou para o LLM
+  ms: number;
+}
+
+// Um passo do processamento da mensagem, na ordem em que aconteceu
+export type TipoEtapa = 'verificacao' | 'llm' | 'ferramenta' | 'validacao' | 'resposta' | 'erro';
+
+export interface Etapa {
+  tipo: TipoEtapa;
+  titulo: string;
+  detalhe: string;
+  status: 'ok' | 'aviso' | 'erro';
+  passo: number | null; // rodada do loop do agente
+  ms: number | null;
+  ferramenta: Chamada | null;
 }
 
 export interface ChatResponse {
@@ -34,6 +57,7 @@ export interface ChatResponse {
   needs_human: boolean;
   intent: Intent;
   ferramentas: Chamada[];
+  etapas: Etapa[];
 }
 
 export interface HealthResponse {

@@ -16,14 +16,16 @@ import ast
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 from pydantic import ValidationError
 
 import config
 import llm_client
+import rastreio
 import tools
-from schemas import Chamada, ChatRequest, ChatResponse, Fonte
+from schemas import Chamada, ChatRequest, ChatResponse, Etapa, Fonte
 
 logger = logging.getLogger("quantum.agent")
 
@@ -91,29 +93,40 @@ def _historico(session_id: str) -> list[dict]:
     return historico
 
 
-def _interpretar(texto: str, intent_padrao: str) -> ChatResponse:
-    """Lê o JSON final do LLM. Se o modelo respondeu texto solto, usa o texto como answer."""
+def _interpretar(texto: str, intent_padrao: str) -> tuple[ChatResponse, bool]:
+    """Lê o JSON final do LLM. Se o modelo respondeu texto solto, usa o texto como answer.
+
+    Devolve (resposta, veio_em_json).
+    """
     bruto = _CERCA.sub("", texto.strip())
     inicio, fim = bruto.find("{"), bruto.rfind("}")
     if inicio != -1 and fim > inicio:
         try:
-            return ChatResponse.model_validate_json(bruto[inicio : fim + 1])
+            return ChatResponse.model_validate_json(bruto[inicio : fim + 1]), True
         except ValidationError:
             logger.warning("JSON final fora do contrato: %s", bruto[:300])
-    return ChatResponse(answer=texto.strip() or SEM_RESPOSTA, intent=intent_padrao)
+    return ChatResponse(answer=texto.strip() or SEM_RESPOSTA, intent=intent_padrao), False
 
 
-def _validar_fontes(resposta: ChatResponse, trechos_vistos: dict[tuple[str, str], float]) -> ChatResponse:
-    """Descarta fontes que a busca não devolveu e troca o score pelo valor real da busca."""
-    fontes = []
+def _validar_fontes(resposta: ChatResponse, trechos_vistos: dict[tuple[str, str], float]) -> list[str]:
+    """Descarta fontes que a busca não devolveu e troca o score pelo valor real da busca.
+
+    Devolve as fontes descartadas ("doc · secao").
+    """
+    fontes, descartadas = [], []
     for f in resposta.sources:
         chave = (f.doc, f.secao)
         if chave in trechos_vistos and chave not in {(x.doc, x.secao) for x in fontes}:
             fontes.append(Fonte(doc=f.doc, secao=f.secao, score=trechos_vistos[chave]))
         else:
             logger.warning("Fonte citada pelo LLM e não devolvida pela busca: %s · %s", f.doc, f.secao)
+            descartadas.append(f"{f.doc} · {f.secao}")
     resposta.sources = fontes
-    return resposta
+    return descartadas
+
+
+def _ms(inicio: float) -> int:
+    return round((time.perf_counter() - inicio) * 1000)
 
 
 def _intent_pelas_ferramentas(chamadas: list[Chamada]) -> str:
@@ -134,36 +147,89 @@ def _intent_pelas_ferramentas(chamadas: list[Chamada]) -> str:
 def responder(req: ChatRequest) -> ChatResponse:
     """Recebe a mensagem do cliente e devolve a resposta no contrato ChatResponse.
 
+    Cada passo fica registrado em resposta.etapas, que o front mostra no painel Inspecionar.
     Qualquer exceção lançada aqui é capturada em main.py e vira needs_human = true.
     """
+    etapas: list[Etapa] = []
     faltando = pendencias()
     if faltando:
         logger.warning("Chat bloqueado até o grupo terminar: %s", "; ".join(faltando))
-        return ChatResponse(answer="\n".join([NAO_CONFIGURADO, *(f"- {f}" for f in faltando)]))
+        etapas.append(
+            Etapa(tipo="verificacao", titulo="Prompt e regras incompletos", detalhe="\n".join(faltando), status="erro")
+        )
+        return ChatResponse(answer="\n".join([NAO_CONFIGURADO, *(f"- {f}" for f in faltando)]), etapas=etapas)
+    etapas.append(Etapa(tipo="verificacao", titulo="Prompt e regras prontos", detalhe="O LLM pode ser chamado."))
 
     sistema = prompt_sistema()
     conversa = _historico(req.session_id) + [{"papel": "usuario", "texto": req.message}]
     executadas: list[Chamada] = []
     trechos_vistos: dict[tuple[str, str], float] = {}
 
-    for passo in range(config.AGENTE_MAX_PASSOS):
+    for passo in range(1, config.AGENTE_MAX_PASSOS + 1):
+        inicio = time.perf_counter()
         r = llm_client.conversar(sistema, conversa, tools.FERRAMENTAS)
+        ms_llm = _ms(inicio)
         conversa.append({"papel": "assistente", "texto": r.texto, "chamadas": r.chamadas, "bruto": r.bruto})
 
         if not r.chamadas:
-            resposta = _interpretar(r.texto, _intent_pelas_ferramentas(executadas))
-            resposta = _validar_fontes(resposta, trechos_vistos)
-            if resposta.intent == "desconhecida":
+            etapas.append(
+                Etapa(tipo="llm", passo=passo, ms=ms_llm, titulo="LLM escreveu a resposta final",
+                      detalhe=f"{len(conversa) - 1} mensagens de contexto")
+            )
+            resposta, em_json = _interpretar(r.texto, _intent_pelas_ferramentas(executadas))
+            descartadas = _validar_fontes(resposta, trechos_vistos)
+            intent_do_llm = resposta.intent != "desconhecida"
+            if not intent_do_llm:
                 resposta.intent = _intent_pelas_ferramentas(executadas)
+
+            avisos = []
+            if not em_json:
+                avisos.append("a resposta não veio no JSON pedido; o texto virou answer")
+            if descartadas:
+                avisos.append("fontes descartadas (a busca não devolveu): " + ", ".join(descartadas))
+            if not intent_do_llm:
+                avisos.append(f"intent deduzido pelas ferramentas: {resposta.intent}")
+            etapas.append(
+                Etapa(
+                    tipo="validacao",
+                    titulo="Validação da resposta",
+                    status="aviso" if avisos else "ok",
+                    detalhe="\n".join(avisos)
+                    or f"JSON no contrato; {len(resposta.sources)} fonte(s) conferida(s) com a busca.",
+                )
+            )
+            etapas.append(
+                Etapa(
+                    tipo="resposta",
+                    titulo="Resposta enviada ao cliente",
+                    status="aviso" if resposta.needs_human else "ok",
+                    detalhe=f"intent = {resposta.intent} · needs_human = {str(resposta.needs_human).lower()}"
+                    f" · {len(resposta.sources)} fonte(s)",
+                )
+            )
             resposta.ferramentas = executadas
+            resposta.etapas = etapas
             _SESSOES[req.session_id] = conversa
             return resposta
 
+        nomes = ", ".join(c["nome"] for c in r.chamadas)
+        etapas.append(
+            Etapa(tipo="llm", passo=passo, ms=ms_llm,
+                  titulo=f"LLM pediu {len(r.chamadas)} ferramenta{'s' if len(r.chamadas) > 1 else ''}", detalhe=nomes)
+        )
         for c in r.chamadas:
-            resultado, endpoints = tools.executar_registrando(c["nome"], c["argumentos"])
-            logger.info("passo %d · %s(%s) -> %s", passo + 1, c["nome"], c["argumentos"], "erro" if "erro" in resultado else "ok")
-            executadas.append(
-                Chamada(nome=c["nome"], argumentos=c["argumentos"], ok="erro" not in resultado, endpoints=endpoints)
+            inicio = time.perf_counter()
+            resultado, endpoints, regras = rastreio.executar_registrando(c["nome"], c["argumentos"])
+            ok = "erro" not in resultado
+            logger.info("passo %d · %s(%s) -> %s", passo, c["nome"], c["argumentos"], "ok" if ok else "erro")
+            chamada = Chamada(
+                nome=c["nome"], argumentos=c["argumentos"], ok=ok, endpoints=endpoints, regras=regras,
+                erro=resultado.get("erro", ""), ms=_ms(inicio),
+            )
+            executadas.append(chamada)
+            etapas.append(
+                Etapa(tipo="ferramenta", passo=passo, ms=chamada.ms, titulo=c["nome"], status="ok" if ok else "erro",
+                      detalhe=chamada.erro or _resumo(resultado), ferramenta=chamada)
             )
             for t in resultado.get("trechos", []):
                 trechos_vistos[(t["doc"], t["secao"])] = t["score"]
@@ -172,4 +238,25 @@ def responder(req: ChatRequest) -> ChatResponse:
             )
 
     logger.warning("Agente passou de %d passos sem resposta final (session_id=%s)", config.AGENTE_MAX_PASSOS, req.session_id)
-    return ChatResponse(answer=SEM_RESPOSTA, needs_human=True, intent=_intent_pelas_ferramentas(executadas), ferramentas=executadas)
+    etapas.append(
+        Etapa(tipo="resposta", status="erro", titulo="Limite de passos atingido",
+              detalhe=f"O LLM não chegou a uma resposta final em {config.AGENTE_MAX_PASSOS} rodadas (AGENTE_MAX_PASSOS).")
+    )
+    return ChatResponse(
+        answer=SEM_RESPOSTA, needs_human=True, intent=_intent_pelas_ferramentas(executadas),
+        ferramentas=executadas, etapas=etapas,
+    )
+
+
+def _resumo(resultado: dict) -> str:
+    """Uma linha sobre o que a ferramenta devolveu ao LLM."""
+    if "trechos" in resultado:
+        ts = resultado["trechos"]
+        return f"{len(ts)} trecho(s): " + ", ".join(f"{t['doc']} · {t['secao']} ({t['score']:.2f})" for t in ts) if ts else "nenhum trecho aceito"
+    if "cupom" in resultado:
+        c = resultado["cupom"]
+        return f"cupom {c.get('codigo')} de {c.get('percentual')}% válido até {c.get('valido_ate')}"
+    if isinstance(resultado.get("pedido"), dict):
+        p = resultado["pedido"]
+        return f"pedido {p.get('id')} · status {p.get('status')}"
+    return "devolveu: " + ", ".join(resultado) if resultado else "devolveu vazio"

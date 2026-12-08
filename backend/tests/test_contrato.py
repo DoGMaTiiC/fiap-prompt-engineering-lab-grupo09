@@ -24,7 +24,7 @@ def test_chat_campos_e_tipos():
     assert resp.status_code == 200
     dados = resp.json()
 
-    assert set(dados) == {"answer", "sources", "needs_human", "intent", "ferramentas"}
+    assert set(dados) == {"answer", "sources", "needs_human", "intent", "ferramentas", "etapas"}
     assert isinstance(dados["answer"], str) and dados["answer"]
     assert isinstance(dados["sources"], list)
     assert isinstance(dados["needs_human"], bool)
@@ -37,7 +37,7 @@ def test_chat_campos_e_tipos():
         assert isinstance(fonte["score"], (int, float))
 
     for chamada in dados["ferramentas"]:
-        assert set(chamada) == {"nome", "argumentos", "ok", "endpoints"}
+        assert set(chamada) == {"nome", "argumentos", "ok", "endpoints", "regras", "erro", "ms"}
         for endpoint in chamada["endpoints"]:
             assert set(endpoint) == {"metodo", "rota", "status"}
 
@@ -62,3 +62,5 @@ def test_falha_no_agente_vira_needs_human(monkeypatch):
     dados = resp.json()
     assert dados["needs_human"] is True
     assert dados["sources"] == []
+    assert dados["etapas"][0]["tipo"] == "erro"
+    assert "falha simulada" in dados["etapas"][0]["detalhe"]
