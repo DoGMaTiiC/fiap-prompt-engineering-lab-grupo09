@@ -15,7 +15,9 @@ sozinhas. Para o painel mostrar também as regras que PASSARAM, escreva as condi
 from contextvars import ContextVar
 
 import quantum_client
-import tools
+
+# tools.py importa este módulo (from rastreio import checar), então aqui tools só é importado
+# dentro das funções, para não criar import circular.
 
 _regras: ContextVar[list[dict] | None] = ContextVar("regras", default=None)
 
@@ -29,6 +31,8 @@ def checar(condicao: bool, recusa: str, regra: str) -> None:
 
     A regra fica registrada, aprovada ou recusada, no processamento mostrado pelo front.
     """
+    import tools
+
     lista = _regras.get()
     if lista is not None:
         lista.append({"nome": regra, "ok": bool(condicao), "detalhe": "" if condicao else recusa})
@@ -38,6 +42,8 @@ def checar(condicao: bool, recusa: str, regra: str) -> None:
 
 def executar_registrando(nome: str, argumentos: dict) -> tuple[dict, list[dict], list[dict]]:
     """tools.executar() com o registro dos endpoints consultados e das regras aplicadas."""
+    import tools
+
     regras: list[dict] = []
     token = _regras.set(regras)
     try:

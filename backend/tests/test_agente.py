@@ -222,3 +222,13 @@ def test_bloqueio_aparece_como_etapa(monkeypatch):
     r = _perguntar("Oi")
     assert [(e.tipo, e.status) for e in r.etapas] == [("verificacao", "erro")]
     assert "tools.criar_cupom" in r.etapas[0].detalhe
+
+
+def test_rastreio_nao_importa_tools_ao_carregar():
+    # tools.py pode fazer "from rastreio import checar": rastreio não pode importar tools no topo.
+    import subprocess
+    import sys
+
+    codigo = "import sys, rastreio; print('tools' in sys.modules)"
+    saida = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True)
+    assert saida.stdout.strip() == "False", saida.stderr
