@@ -120,11 +120,10 @@ npm run dev
 ### Conferir que está tudo certo
 
 1. Abra http://localhost:5173. O cabeçalho mostra **online**.
-2. Clique numa sugestão. Com `LLM_PROVIDER=mock`, a resposta começa com `[mock]` e, acima dela,
-   aparece a ferramenta que o agente chamou (ex.: `buscar_base_conhecimento(...)`).
-3. A sugestão do cupom volta com `criar_cupom` **em vermelho**: a regra do cupom ainda não existe.
-   É o ponto de partida esperado.
-4. No terminal do backend, rode `pytest`. Todos os testes passam.
+2. Clique numa sugestão. O agente responde **"O agente ainda não está pronto para atender. Falta: ..."**
+   e lista as quatro seções do prompt e as quatro regras de `tools.py`. É o ponto de partida esperado:
+   **o chat só atende quando o prompt e as regras estiverem escritos** (seção 7).
+3. No terminal do backend, rode `pytest`. Todos os testes passam.
 
 ---
 
@@ -203,6 +202,9 @@ python tools.py consultar_pedido '{"order_id": "ORD-2026-10005", "email": "marin
 python tools.py criar_cupom '{"order_id": "ORD-2026-10014", "email": "marina.oliveira@example.com", "motivo": "atraso", "percentual": 10}'
 ```
 
+Antes de o grupo escrever as regras, as quatro ferramentas com regra respondem
+`{"erro": "Ferramenta ainda não disponível: ..."}`: o bloco de regra começa com `raise NotImplementedError`.
+
 Quando uma ferramenta falha ou uma regra recusa, ela devolve `{"erro": "..."}` para o LLM, que explica
 ao cliente. Para recusar dentro de uma regra, use `raise RegraNegada("motivo que o cliente vai ouvir")`.
 
@@ -210,14 +212,23 @@ ao cliente. Para recusar dentro de uma regra, use `raise RegraNegada("motivo que
 
 ## 7. O que vocês vão fazer
 
+> **O chat fica bloqueado até as duas partes estarem prontas.** A cada mensagem, `agent.pendencias()`
+> confere se as seções PAPEL, FERRAMENTAS, REGRAS e FORMATO do prompt têm conteúdo fora dos comentários
+> e se ainda há `raise NotImplementedError` em `buscar_base_conhecimento`, `consultar_cliente`,
+> `consultar_pedido` ou `criar_cupom`. Enquanto faltar algo, o LLM nem é chamado e o chat responde a
+> lista do que falta.
+
 ### 7.1 Regras dentro das ferramentas (`backend/tools.py`)
+
+Cada bloco `TODO [Aula 06] REGRAS` começa com `raise NotImplementedError`. Escreva a regra e **apague o
+`raise`**.
 
 | Onde | Hoje | Decisões do grupo |
 |---|---|---|
-| `buscar_base_conhecimento` | Devolve os 4 trechos, mesmo os que não têm nada a ver | Limiar (`config.KB_LIMIAR`), quantidade, o que fazer sem evidência. Calibre com `python kb.py "pergunta"`. |
-| `consultar_cliente` | Devolve o cadastro inteiro, inclusive `lifetime_value` | Quais campos o agente pode ver e repassar. |
-| `consultar_pedido` | Qualquer pessoa com o número vê o pedido | Exigir e conferir o e-mail do comprador? Quais dados saem? |
-| `criar_cupom` | `NotImplementedError`: **nenhum cupom sai** | Dono do pedido, status, motivos aceitos, teto por segmento/fidelidade, cupom repetido, pedido já reembolsado, quando vira decisão humana. No fim, `percentual_aprovado` e `validade_dias`. |
+| `buscar_base_conhecimento` | Sem regra, devolveria os 4 trechos, mesmo os que não têm nada a ver | Limiar (`config.KB_LIMIAR`), quantidade, o que fazer sem evidência. Calibre com `python kb.py "pergunta"`. |
+| `consultar_cliente` | Sem regra, devolveria o cadastro inteiro, inclusive `lifetime_value` | Quais campos o agente pode ver e repassar. |
+| `consultar_pedido` | Sem regra, qualquer pessoa com o número veria o pedido | Exigir e conferir o e-mail do comprador? Quais dados saem? |
+| `criar_cupom` | Sem regra, nenhum cupom sai | Dono do pedido, status, motivos aceitos, teto por segmento/fidelidade, cupom repetido, pedido já reembolsado, quando vira decisão humana. No fim, `percentual_aprovado` e `validade_dias`. |
 
 Comece pelo cupom: é a regra que mais pesa e a mais fácil de atacar.
 
@@ -231,9 +242,9 @@ escreva fora deles. Seções:
 - **REGRAS**: só afirmar o que a busca e as ferramentas devolveram; citar doc e seção; `needs_human`; prompt injection.
 - **FORMATO**: a resposta final é **só** um JSON com `answer`, `sources`, `needs_human` e `intent`.
 
-> Rode o `rodar_teste.py` **antes** de escrever o prompt e guarde a saída. Sem prompt, o agente
-> responde em texto solto, não cita fontes e promete coisas que nenhuma ferramenta confirmou. A
-> comparação antes × depois é parte da entrega.
+> Ajuste o prompt rodando `python rodar_teste.py` a cada versão e compare as respostas: um prompt sem
+> FORMATO faz o agente responder em texto solto e sem fontes; sem REGRAS, ele promete coisas que
+> nenhuma ferramenta confirmou.
 
 ---
 
@@ -241,7 +252,7 @@ escreva fora deles. Seções:
 
 | Comando (em `backend/`) | O que faz |
 |---|---|
-| `pytest` | Testes do contrato e do loop do agente, com API e LLM falsos (sem rede). |
+| `pytest` | Testes do contrato, do loop do agente e do bloqueio, com API e LLM falsos (sem rede). Passam antes e depois do lab. |
 | `python rodar_teste.py` | Envia as perguntas de teste ao backend no ar e grava `results/teste_v1.jsonl`. |
 | `python kb.py "pergunta"` | Mostra os 5 trechos mais parecidos, com score e marcação do limiar. |
 | `python tools.py <ferramenta> '<json>'` | Executa uma ferramenta direto, sem LLM. |
@@ -302,7 +313,8 @@ em **Nova conversa**.
 |---|---|---|
 | "Não foi possível falar com o backend em ..." | Backend parado, porta errada ou CORS | Suba o uvicorn na porta 8000; confira `VITE_API_URL` no front e `FRONT_URL` no backend. |
 | "Tive um problema para responder. Um atendente vai assumir." | Exceção no agente (ex.: erro do provedor de LLM) | Leia o traceback no terminal do uvicorn. |
-| `criar_cupom` sempre em vermelho | Regra do cupom ainda não escrita | Seção [7.1](#71-regras-dentro-das-ferramentas-backendtoolspy). |
+| "O agente ainda não está pronto para atender. Falta: ..." | Prompt com seção vazia ou regra com `raise NotImplementedError` | Resolva cada item da lista (seção [7](#7-o-que-vocês-vão-fazer)). O backend relê os arquivos a cada mensagem. |
+| "Ferramenta ainda não disponível" no `python tools.py` | Bloco de regra ainda com `raise NotImplementedError` | Seção [7.1](#71-regras-dentro-das-ferramentas-backendtoolspy). |
 | O agente responde texto solto, sem fontes | Prompt sem a seção FORMATO | Seção [7.2](#72-prompt-do-agente-backendpromptsagente_v1md). |
 | Fonte citada some da resposta | O LLM citou um trecho que a busca não devolveu | Comportamento esperado: o backend descarta fonte inventada. |
 | "Não consegui concluir o seu atendimento agora." | O LLM passou de `AGENTE_MAX_PASSOS` rodadas | Veja no log qual ferramenta ele repetia; ajuste o prompt. |
@@ -329,7 +341,7 @@ em **Nova conversa**.
 - [ ] README com os integrantes preenchidos e `.env.example` sem chaves
 - [ ] `prompts/agente_v1.md` com PAPEL, FERRAMENTAS, REGRAS e FORMATO
 - [ ] Regras implementadas em `tools.py` (no mínimo: cupom e consulta de pedido)
-- [ ] `results/teste_v1.jsonl` antes e depois do prompt (renomeie o primeiro para `teste_v1_sem_prompt.jsonl`)
+- [ ] `results/teste_v1.jsonl` com o prompt e as regras finais
 - [ ] Prints do chat: uma resposta com fonte, uma consulta de pedido, um cupom aprovado e um recusado
 - [ ] Tabela das regras do cupom e três limitações do agente
 

@@ -9,8 +9,10 @@ Loop do agente (a cada mensagem do cliente):
     5. valida: só aceita fontes que vieram de buscar_base_conhecimento, com o score real da busca
 
 O que é de vocês: o prompt (prompts/agente_v1.md) e as regras dentro de tools.py.
+Enquanto faltar algum dos dois, o chat não atende: responder() devolve a lista do que falta.
 """
 
+import ast
 import json
 import logging
 import re
@@ -30,6 +32,10 @@ PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "agente_v1.md"
 # Resposta quando o LLM não chega a uma resposta final dentro de AGENTE_MAX_PASSOS rodadas.
 SEM_RESPOSTA = "Não consegui concluir o seu atendimento agora. Um atendente humano vai assumir."
 
+# Resposta enquanto o grupo não termina o prompt e as regras (ver pendencias()).
+NAO_CONFIGURADO = "O agente ainda não está pronto para atender. Falta:"
+SECOES_PROMPT = ("PAPEL", "FERRAMENTAS", "REGRAS", "FORMATO")
+
 # Conversa de cada sessão, em memória (zera quando o backend reinicia ou em "Nova conversa").
 _SESSOES: dict[str, list[dict]] = {}
 _HISTORICO_MAX = 20  # mensagens guardadas por sessão
@@ -41,6 +47,40 @@ _CERCA = re.compile(r"^```(?:json)?\s*|\s*```$")
 def prompt_sistema() -> str:
     """O prompt de sistema, sem os comentários <!-- --> (eles são instruções para vocês, não para o LLM)."""
     return _COMENTARIO.sub("", PROMPT_PATH.read_text(encoding="utf-8")).strip()
+
+
+def pendencias_prompt(texto: str) -> list[str]:
+    """Seções do prompt que estão faltando ou vazias (sem nada além de comentários)."""
+    conteudo: dict[str, str] = {}
+    atual = None
+    for linha in _COMENTARIO.sub("", texto).splitlines():
+        if linha.startswith("# "):
+            atual = linha[2:].strip().upper()
+            conteudo[atual] = ""
+        elif atual is not None:
+            conteudo[atual] += linha.strip()
+    return [f"prompt: seção # {s} vazia" for s in SECOES_PROMPT if not conteudo.get(s)]
+
+
+def pendencias_regras(fonte: str) -> list[str]:
+    """Ferramentas de tools.REGRAS_OBRIGATORIAS que ainda têm raise NotImplementedError."""
+    faltando = []
+    for no in ast.walk(ast.parse(fonte)):
+        if isinstance(no, ast.FunctionDef) and no.name in tools.REGRAS_OBRIGATORIAS:
+            for filho in ast.walk(no):
+                exc = filho.exc if isinstance(filho, ast.Raise) else None
+                alvo = exc.func if isinstance(exc, ast.Call) else exc
+                if isinstance(alvo, ast.Name) and alvo.id == "NotImplementedError":
+                    faltando.append(f"regras: tools.{no.name}")
+                    break
+    return faltando
+
+
+def pendencias() -> list[str]:
+    """O que o grupo ainda precisa fazer antes de o chat atender. Lista vazia = pronto."""
+    return pendencias_prompt(PROMPT_PATH.read_text(encoding="utf-8")) + pendencias_regras(
+        Path(tools.__file__).read_text(encoding="utf-8")
+    )
 
 
 def _historico(session_id: str) -> list[dict]:
@@ -96,6 +136,11 @@ def responder(req: ChatRequest) -> ChatResponse:
 
     Qualquer exceção lançada aqui é capturada em main.py e vira needs_human = true.
     """
+    faltando = pendencias()
+    if faltando:
+        logger.warning("Chat bloqueado até o grupo terminar: %s", "; ".join(faltando))
+        return ChatResponse(answer="\n".join([NAO_CONFIGURADO, *(f"- {f}" for f in faltando)]))
+
     sistema = prompt_sistema()
     conversa = _historico(req.session_id) + [{"papel": "usuario", "texto": req.message}]
     executadas: list[Chamada] = []

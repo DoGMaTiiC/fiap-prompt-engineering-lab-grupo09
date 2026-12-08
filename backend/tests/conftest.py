@@ -2,9 +2,11 @@
 
 import pytest
 
+import agent
 import config
 import kb
 import quantum_client
+import tools
 
 CHUNKS = [
     {
@@ -53,6 +55,15 @@ def api_falsa(monkeypatch, tmp_path):
     monkeypatch.setattr(quantum_client, "devolucoes_do_cliente", lambda customer_id: [])
     monkeypatch.setattr(quantum_client, "buscar_clientes", lambda **_: [CLIENTE])
     monkeypatch.setattr(quantum_client, "contexto_cliente", lambda customer_id: {"returns_last_12_months": 0})
+    # Os testes do fluxo não dependem do prompt nem das regras do grupo:
+    # o bloqueio é desligado e as ferramentas com regra viram versões simples.
+    monkeypatch.setattr(agent, "pendencias", lambda: [])
+    monkeypatch.setitem(tools._POR_NOME["buscar_base_conhecimento"], "funcao", lambda pergunta: {"trechos": kb.buscar(pergunta, k=4)})
+    monkeypatch.setitem(
+        tools._POR_NOME["consultar_pedido"],
+        "funcao",
+        lambda order_id, email=None: {"pedido": quantum_client.consultar_pedido(order_id)},
+    )
     monkeypatch.setattr(config, "LLM_PROVIDER", "mock")
     monkeypatch.setattr(config, "CUPONS_PATH", tmp_path / "cupons.json")
     kb._indice.cache_clear()

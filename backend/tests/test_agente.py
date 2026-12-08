@@ -1,5 +1,7 @@
 """Testes do loop do agente e das ferramentas, com o LLM mock e a API falsa (conftest.py).
 
+Não dependem do prompt nem das regras do grupo: continuam passando antes e depois do lab.
+
 Rodar a partir de backend/:  pytest
 """
 
@@ -128,3 +130,49 @@ def test_resposta_traz_os_endpoints_de_cada_ferramenta():
     r = _perguntar("E para trocar?")
     assert r.ferramentas[0].endpoints[0].rota == "/kb/chunks"
     assert r.ferramentas[0].endpoints[0].status == "cache"
+
+
+PROMPT_COMPLETO = """<!-- comentário -->
+# PAPEL
+Atendente da Quantum.
+# FERRAMENTAS
+Use as ferramentas.
+# REGRAS
+1. Não invente.
+# FORMATO
+Só JSON.
+"""
+
+
+def test_prompt_com_secao_vazia_ou_so_comentario_fica_pendente():
+    assert agent.pendencias_prompt(PROMPT_COMPLETO) == []
+    so_comentario = PROMPT_COMPLETO.replace("Só JSON.", "<!-- TODO -->")
+    assert agent.pendencias_prompt(so_comentario) == ["prompt: seção # FORMATO vazia"]
+    sem_secao = PROMPT_COMPLETO.replace("# PAPEL\nAtendente da Quantum.\n", "")
+    assert agent.pendencias_prompt(sem_secao) == ["prompt: seção # PAPEL vazia"]
+
+
+def test_regra_com_not_implemented_fica_pendente():
+    fonte = """
+def criar_cupom(order_id):
+    raise NotImplementedError("Aula 06")
+
+def consultar_pedido(order_id):
+    if not order_id:
+        raise RegraNegada("sem pedido")
+    return {}
+"""
+    assert agent.pendencias_regras(fonte) == ["regras: tools.criar_cupom"]
+
+
+
+def test_chat_bloqueado_enquanto_houver_pendencias(monkeypatch):
+    def llm_nao_pode_ser_chamado(*a):
+        raise AssertionError("o LLM não deveria ser chamado")
+
+    monkeypatch.setattr(agent, "pendencias", lambda: ["prompt: seção # PAPEL vazia", "regras: tools.criar_cupom"])
+    monkeypatch.setattr(llm_client, "conversar", llm_nao_pode_ser_chamado)
+    r = _perguntar("Quantos dias tenho para devolver?")
+    assert r.answer.startswith(agent.NAO_CONFIGURADO)
+    assert "tools.criar_cupom" in r.answer
+    assert r.ferramentas == [] and r.sources == []
