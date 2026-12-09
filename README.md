@@ -1398,33 +1398,60 @@ até o grupo escrever o prompt. A ligação no `agent.py` é do arquivo do grupo
 
 **Prazo: até segunda-feira, 14 de dezembro, às 23h59.**
 
-- [ ] Backend com `KB_BACKEND=qdrant` e os metadados no payload (cole a saída de `python kb_qdrant.py info`)
-- [ ] Filtro de vigência testado (cole a busca da armadilha de versão com e sem `--sem-filtro`)
-- [ ] `KB_TOP_K` e `KB_LIMIAR` justificados com a saída do `calibrar.py`
-- [ ] `results/comparacao_chunking.md`, com a estratégia escolhida e o motivo **em números** (acerto, tokens, desatualizados)
-- [ ] `results/teste_v2.jsonl` e `results/avaliacao_respostas.md`
-- [ ] `prompts/agente_v2.md`
-- [ ] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
-- [ ] Print da página Agente v2 com o progresso do grupo e o painel Comparação
+- [x] Backend com `KB_BACKEND=qdrant` e os metadados no payload (cole a saída de `python kb_qdrant.py info`)
+- [x] Filtro de vigência testado (cole a busca da armadilha de versão com e sem `--sem-filtro`)
+- [x] `KB_TOP_K` e `KB_LIMIAR` justificados com a saída do `calibrar.py`
+- [x] `results/comparacao_chunking.md`, com a estratégia escolhida e o motivo **em números** (acerto, tokens, desatualizados)
+- [x] `results/teste_v2.jsonl` e `results/avaliacao_respostas.md`
+- [x] `prompts/agente_v2.md`
+- [x] Três limitações, cada uma com a camada que falhou: chunking, índice, prompt ou integração
+- [x] Print da página Agente v2 com o progresso do grupo e o painel Comparação (`docs/print-agente-v2-comparacao.png`; gráficos em `docs/print-agente-v2-comparacao-graficos.png`)
 
 ### Resultados do v2
 
-- Estratégia de chunking escolhida e por quê:
-- `KB_TOP_K` escolhido e por quê:
-- `KB_LIMIAR` escolhido e por quê:
+- Backend (Qdrant, coleção `quantum_kb`, estratégia `structural`): 50 pontos — 47 vigentes + 3 substituídos (`quantum_returns.md` v2.0), payload completo com `status`/`versao`/`estrategia`/`posicao` e ID `uuid5` estável.
+- Filtro de vigência (pergunta da armadilha de versão): **sem filtro** o 1º lugar é `quantum_returns.md v2.0 · 3.1` [SUBSTITUÍDO] (score 0.926, “7 dias”); **com filtro** o 1º lugar é `v3.2 · 3.1` (score 0.919, “30 dias”) e nenhum trecho substituído volta no top-3.
+- Estratégia de chunking escolhida e por quê: **structural (`max_palavras=120`)**. Com filtro, Hit@3 1.00 e MRR 0.976 com 314 tokens/pergunta e 0 desatualizados, em 50 chunks de 63 palavras/chunk. O `fixed` melhora de 30→120 palavras e depois piora (240: Hit@3 0.86, MRR 0.740, 836 tokens) — chunk maior não é sempre melhor. O `parent_child` empata em Hit/MRR (1.00/0.976, 251 tokens medidos com o pai deduplicado), mas o agente envia ao prompt o texto do chunk, não o `texto_pai`; o structural leva o caminho `documento › seção` em todo chunk, então cada trecho é autossuficiente.
+- `KB_TOP_K` escolhido e por quê: **3**. Hit@1 20/21 = 0.95 → Hit@3 21/21 = 1.00 → Hit@5 21/21 = 1.00: o acerto para de subir em k=3; k maior só acrescenta tokens.
+- `KB_LIMIAR` escolhido e por quê: **0.85** (o sugerido pelo `calibrar.py`). Faixas sobrepostas — com resposta 0.852–0.941, sem resposta 0.847–0.893. Com 0.85, 0 perguntas com resposta ficam abaixo e 3 de 4 sem resposta ficam acima; subir para 0.87 tiraria 3 perguntas com resposta para reduzir as sem-resposta de 3 para 2. O limiar sozinho não separa os grupos: quem segura o resto é a regra do prompt (`needs_human` sem evidência).
 - v1 × v2 (cole as duas linhas do `comparar.py`):
-- Respostas certas e o que a tabela busca × resposta mostrou:
+
+```
+v1 do grupo                   55 pal/chunk  Hit@3 1.00  MRR 0.873  tokens  321  desatualizados 8
+structural · filtro           63 pal/chunk  Hit@3 1.00  MRR 0.976  tokens  314  desatualizados 0
+```
+
+- Respostas certas e o que a tabela busca × resposta mostrou: **15 de 15** (11 certas + 4 “segurou”, nenhuma inventada) com o prompt corrigido. Na 1ª rodada era 14/15: q09 (Japão, sem resposta na base, 1º trecho parecido com score ~0.89) inventou “30 dias” sintetizando a seção 6.1 (países listados) com a 3.1 (regra geral). Correção no prompt v2: regra 16 de cobertura (o país/plano/produto perguntado precisa estar no trecho; país não listado não é regra residual) + Exemplo G com país não listado. Depois da correção, q09 segurou 3/3 em teste isolado e a bateria completa foi a 15/15. Similaridade alta não é evidência.
 
 Saída do `calibrar.py`:
 
 ```
-(cole aqui)
+Coleção quantum_kb · status = vigente · KB_TOP_K=3 · KB_LIMIAR=0.85
+
+Hit@k (evidência no top-k, 21 perguntas com resposta):
+  Hit@1: 20/21 = 0.95
+  Hit@3: 21/21 = 1.00
+  Hit@5: 21/21 = 1.00
+
+Faixas: com resposta 0.852 a 0.941 · sem resposta 0.847 a 0.893
+
+Limiar sugerido: 0.850
+  0 de 21 perguntas com resposta ficam abaixo (viram needs_human sem precisar)
+  3 de 4 perguntas sem resposta ficam acima (vão ao LLM com trecho irrelevante)
+
+Outros cortes:   limiar   com resposta abaixo   sem resposta acima
+                 0.83      0                     4
+                 0.85      0                     3
+                 0.87      3                     2
+                 0.88      4                     2
+
+Top-k: o Hit@k para de subir em k=3.
 ```
 
 ### Limitações do v2
 
 | # | Limitação observada | Camada que falhou (chunking, índice, prompt ou integração) |
 |---|---|---|
-| 1 |  |  |
-| 2 |  |  |
-| 3 |  |  |
+| 1 | A correção da q09 via regra 16 é probabilística: depende de o modelo conferir a cobertura (país perguntado está no trecho?) a cada resposta — um enunciado novo equivalente pode furar. Garantia determinística exigiria validação em código (ex.: só aceitar `sources` cujo texto menciona o elemento perguntado). | prompt |
+| 2 | As faixas de score se sobrepõem (com resposta desde 0.852; sem resposta até 0.893): 3 de 4 perguntas sem resposta ficam acima do limiar 0.85. O cosseno mede parecido, não “tem resposta”. | índice |
+| 3 | O `parent_child` mede bem na comparação (Hit@3 1.00, 251 tokens com o pai deduplicado), mas o `como_xml` do agente envia o texto do filho ao prompt, não o `texto_pai` — o benefício do pai não se realiza na integração atual. | integração |

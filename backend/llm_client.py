@@ -11,10 +11,12 @@ Provedores (LLM_PROVIDER no .env):
 import json
 import re
 
+import httpx
+
 import config
 
 # Lê as tags <doc ...> que como_xml() coloca no prompt, para o mock citar uma fonte de verdade.
-_DOC = re.compile(r'<doc id="(?P<doc>[^"]+)" secao="(?P<secao>[^"]+)" score="(?P<score>[\d.]+)"[^>]*>')
+_DOC = re.compile(r'<doc id="(?P<doc>[^"]+)" secao="(?P<secao>[^"]+)" score="(?P<score>[\d.]+)">')
 
 
 def _gerar_mock(prompt: str) -> str:
@@ -37,11 +39,27 @@ def _gerar_mock(prompt: str) -> str:
     return json.dumps(resposta, ensure_ascii=False)
 
 
-# TODO [Lab 2 · Parte 2] Substitua pelo llm_client.py da Aula 01.
-# Dica: mantenha a assinatura gerar(prompt) -> str, use config.LLM_API_KEY e config.LLM_MODEL e peça JSON
-# (temperature baixa). Se o modelo cercar o JSON com ```json, remova as cercas antes de devolver.
+TIMEOUT_LLM_S = 60.0
+_CERCA = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+
+
 def _gerar_openai(prompt: str) -> str:
-    raise NotImplementedError("Lab 2 · Parte 2: substitua pelo llm_client.py da Aula 01 (openai)")
+    """Chama qualquer API compatível com OpenAI (inclui o gateway da FIAP) via /chat/completions."""
+    base = config.LLM_BASE_URL or "https://api.openai.com/v1"
+    resp = httpx.post(
+        f"{base}/chat/completions",
+        headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
+        json={
+            "model": config.LLM_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.1,
+        },
+        timeout=TIMEOUT_LLM_S,
+    )
+    resp.raise_for_status()
+    texto = resp.json()["choices"][0]["message"]["content"] or ""
+    cercado = _CERCA.match(texto)
+    return (cercado.group(1) if cercado else texto).strip()
 
 
 def _gerar_anthropic(prompt: str) -> str:

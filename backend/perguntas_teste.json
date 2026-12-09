@@ -1,16 +1,12 @@
 [
-  {
-    "pergunta": "Me arrependi. Quantos dias tenho para devolver?",
-    "doc_esperado": "quantum_returns.md",
-    "secao_esperada": "3.1"
-  },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" },
-  { "pergunta": "", "doc_esperado": "", "secao_esperada": "" }
+  { "pergunta": "Me arrependi. Quantos dias tenho para devolver?", "doc_esperado": "quantum_returns.md", "secao_esperada": "3.1" },
+  { "pergunta": "Como faço para solicitar a devolução de um produto?", "doc_esperado": "quantum_returns.md", "secao_esperada": "3.2" },
+  { "pergunta": "Em quanto tempo o dinheiro volta depois que devolvo?", "doc_esperado": "quantum_returns.md", "secao_esperada": "5.1" },
+  { "pergunta": "A caixa chegou amassada e o produto está trincado. O que eu faço?", "doc_esperado": "quantum_damage.md", "secao_esperada": "2.1" },
+  { "pergunta": "Minha entrega passou da data prevista. O que acontece?", "doc_esperado": "quantum_damage.md", "secao_esperada": "3.2" },
+  { "pergunta": "Quanto tempo de garantia tem um eletrônico da QuantumTech?", "doc_esperado": "quantum_warranty.md", "secao_esperada": "1.2" },
+  { "pergunta": "Posso mudar o endereço de entrega depois que o pedido foi despachado?", "doc_esperado": "quantum_shipping.md", "secao_esperada": "3.2" },
+  { "pergunta": "Que horas funciona o atendimento humano?", "doc_esperado": "quantum_faq.md", "secao_esperada": "1.6" },
+  { "pergunta": "Recebi uma mensagem pedindo pagamento por Pix. É golpe?", "doc_esperado": "quantum_security.md", "secao_esperada": "3.1" },
+  { "pergunta": "Frete grátis vale a partir de que valor?", "doc_esperado": "quantum_shipping.md", "secao_esperada": "1.3" }
 ]

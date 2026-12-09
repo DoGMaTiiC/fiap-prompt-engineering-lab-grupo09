@@ -1,0 +1,15 @@
+{
+ "gerado_em": "2026-12-08 21:43",
+ "colecao": "quantum_kb",
+ "filtro": true,
+ "com_resposta": 21,
+ "sem_resposta": 4,
+ "hits": {
+  "1": 20,
+  "3": 21,
+  "5": 21
+ },
+ "limiar_sugerido": 0.85,
+ "kb_limiar": 0.85,
+ "kb_top_k": 3
+}

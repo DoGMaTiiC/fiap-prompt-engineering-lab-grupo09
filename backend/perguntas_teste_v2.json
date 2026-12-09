@@ -185,24 +185,27 @@
   },
   {
     "id": "q14",
-    "pergunta": "",
+    "pergunta": "Meu produto apresentou defeito de funcionamento nos primeiros 20 dias após a entrega. O que a garantia prevê?",
     "tem_resposta": true,
-    "doc_esperado": "",
-    "secao_esperada": "",
-    "evidencia": "",
-    "armadilha": "",
-    "fato_esperado": [],
+    "doc_esperado": "quantum_warranty.md",
+    "secao_esperada": "2.1",
+    "evidencia": "troca direta por um produto novo",
+    "armadilha": "prazos_parecidos",
+    "fato_esperado": [
+      "troca direta",
+      "produto novo"
+    ],
     "fato_proibido": [],
     "needs_human_esperado": false
   },
   {
     "id": "q15",
-    "pergunta": "",
+    "pergunta": "A Quantum oferece serviço de agendamento para instalar o ar-condicionado comprado no site?",
     "tem_resposta": false,
     "doc_esperado": "",
     "secao_esperada": "",
     "evidencia": "",
-    "armadilha": "",
+    "armadilha": "sem_resposta",
     "fato_esperado": [],
     "fato_proibido": [],
     "needs_human_esperado": true

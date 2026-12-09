@@ -23,6 +23,7 @@ Importe numpy e sentence_transformers DENTRO das funções, para o backend subir
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,47 +33,110 @@ VETORES_PATH = config.KB_INDEX_DIR / "vetores.npy"
 META_PATH = config.KB_INDEX_DIR / "meta.json"
 
 
+_SECAO = re.compile(r"^##\s+(?P<secao>\d+(?:\.\d+)*)\s+(?P<titulo>.+?)\s*$")
+_CAMPO = re.compile(r"^-\s+(?P<chave>[^:]+):\s*(?P<valor>.+?)\s*$")
+
+_cache: dict = {}
+
+
 def trechos(pasta: Path | str = config.DATASET_DIR) -> list[dict]:
     """Lê os arquivos quantum_*.md da pasta e divide cada um por seção "## ".
 
     Devolve uma lista de dicionários, um por seção:
-        {
-            "doc": "quantum_returns.md",
-            "secao": "3.1",              # número/título da seção, como aparece no "## "
-            "versao": "2.0",             # do cabeçalho do documento
-            "vigencia": "2026-01-01",    # do cabeçalho do documento
-            "texto": "...conteúdo da seção...",
-        }
+        {"doc", "secao" (ex.: "3.1"), "titulo", "versao", "vigencia", "texto"}
     """
-    # TODO [Lab 2 · Parte 1] Percorra sorted(Path(pasta).glob("quantum_*.md")) e quebre o texto
-    # nas linhas que começam com "## ". Versão e vigência estão no cabeçalho ("- Versão: 3.2").
-    # Confira o resultado com GET /api/v1/kb/chunks: devem sair 42 trechos com os mesmos doc e secao.
-    raise NotImplementedError("Lab 2 · Parte 1: implemente trechos(pasta) em kb.py")
+    resultado: list[dict] = []
+    for arquivo in sorted(Path(pasta).glob("quantum_*.md")):
+        cabecalho: dict[str, str] = {}
+        atual: dict | None = None
+        corpo: list[str] = []
+
+        def fechar() -> None:
+            if atual is not None:
+                atual["texto"] = " ".join(" ".join(corpo).split())
+                resultado.append(atual)
+
+        for linha in arquivo.read_text(encoding="utf-8").splitlines():
+            m = _SECAO.match(linha)
+            if m:
+                fechar()
+                atual = {
+                    "doc": arquivo.name,
+                    "secao": m["secao"],
+                    "titulo": m["titulo"],
+                    "versao": cabecalho.get("Versão", ""),
+                    "vigencia": cabecalho.get("Vigência", ""),
+                }
+                corpo = []
+            elif atual is None:
+                c = _CAMPO.match(linha)
+                if c:
+                    cabecalho[c["chave"].strip()] = c["valor"]
+            else:
+                corpo.append(linha)
+        fechar()
+    return resultado
+
+
+def _embeddings(textos: list[str], tipo: str):
+    """Embeddings normalizados (n, dim). tipo: "passage" (trechos) ou "query" (pergunta)."""
+    import numpy as np
+
+    if config.EMBEDDING_PROVIDER == "gateway":
+        import httpx
+
+        resp = httpx.post(
+            f"{config.LLM_BASE_URL}/embeddings",
+            headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
+            json={"model": config.EMBEDDING_MODEL, "input": textos},
+            timeout=60.0,
+        )
+        resp.raise_for_status()
+        dados = sorted(resp.json()["data"], key=lambda d: d["index"])
+        m = np.array([d["embedding"] for d in dados], dtype="float32")
+        return m / np.linalg.norm(m, axis=1, keepdims=True)
+
+    from sentence_transformers import SentenceTransformer
+
+    if "modelo" not in _cache:
+        _cache["modelo"] = SentenceTransformer(config.EMBEDDING_MODEL)
+    prefixo = "passage: " if tipo == "passage" else "query: "
+    return _cache["modelo"].encode([prefixo + t for t in textos], normalize_embeddings=True)
 
 
 def indexar() -> None:
-    """Gera os embeddings de todos os trechos e grava o índice em kb_index/.
+    """Gera os embeddings de todos os trechos e grava o índice em kb_index/."""
+    import numpy as np
 
-    Arquivos gerados:
-        kb_index/vetores.npy  -> matriz (n_trechos, dim) com embeddings normalizados
-        kb_index/meta.json    -> lista de trechos na mesma ordem das linhas da matriz
-    """
-    # TODO [Lab 2 · Parte 1] SentenceTransformer(config.EMBEDDING_MODEL).encode(
-    # ["passage: " + t["texto"] for t in ts], normalize_embeddings=True). Grave com np.save
-    # e json.dump(ensure_ascii=False). Crie a pasta com config.KB_INDEX_DIR.mkdir(exist_ok=True).
-    raise NotImplementedError("Lab 2 · Parte 1: implemente indexar() em kb.py")
+    ts = trechos()
+    if not ts:
+        raise FileNotFoundError(f"Nenhum quantum_*.md em {config.DATASET_DIR}. Rode: python baixar_kb.py")
+    vetores = _embeddings([f"{t['titulo']}. {t['texto']}" for t in ts], "passage")
+    config.KB_INDEX_DIR.mkdir(exist_ok=True)
+    np.save(VETORES_PATH, vetores)
+    META_PATH.write_text(json.dumps(ts, ensure_ascii=False, indent=1), encoding="utf-8")
+    _cache.pop("indice", None)
+    print(f"{len(ts)} trechos indexados")
+
+
+def _indice():
+    import numpy as np
+
+    if "indice" not in _cache:
+        if not VETORES_PATH.exists() or not META_PATH.exists():
+            raise FileNotFoundError(f"{VETORES_PATH} (rode: python kb.py indexar)")
+        _cache["indice"] = (np.load(VETORES_PATH), json.loads(META_PATH.read_text(encoding="utf-8")))
+    return _cache["indice"]
 
 
 def buscar(pergunta: str, k: int = 3) -> list[dict]:
-    """Devolve os k trechos mais parecidos com a pergunta, do maior para o menor score.
+    """Devolve os k trechos mais parecidos com a pergunta, do maior para o menor score."""
+    import numpy as np
 
-    Cada item é o dicionário de meta.json acrescido de "score" (float, cosseno de 0 a 1):
-        {"doc": "...", "secao": "...", "versao": "...", "vigencia": "...", "texto": "...", "score": 0.84}
-    """
-    # TODO [Lab 2 · Parte 1] Carregue vetores.npy e meta.json (de preferência uma vez só, em cache),
-    # gere o embedding de "query: " + pergunta com normalize_embeddings=True e calcule
-    # vetores @ q. Use np.argsort(-scores)[:k] e converta o score com float().
-    raise NotImplementedError("Lab 2 · Parte 1: implemente buscar(pergunta, k) em kb.py")
+    vetores, meta = _indice()
+    q = _embeddings([pergunta], "query")[0]
+    scores = vetores @ q
+    return [{**meta[i], "score": float(scores[i])} for i in np.argsort(-scores)[:k]]
 
 
 def _cli() -> int:
